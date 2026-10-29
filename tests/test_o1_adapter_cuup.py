@@ -35,6 +35,9 @@ def test_initial_configuration_written(config_path: Path, load_config, assert_qo
     assert {key: str(value) for key, value in main_pool.items()} == running_main_pool, (
         "main_pool differs from the running config"
     )
+    assert "warn_on_drop" in config["cu_up"], "warn_on_drop missing under cu_up"
+    assert "no_core" in config["cu_up"]["ngu"], "no_core missing under cu_up.ngu"
+    assert "gtpu" in config["cu_up"]["ngu"], "gtpu section missing under cu_up.ngu"
 
 
 @mark.timeout(240)
