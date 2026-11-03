@@ -316,6 +316,37 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
           <bind_addrs>127.0.0.1</bind_addrs>
           <e2sm_kpm_enabled>true</e2sm_kpm_enabled>
         </ocudu_e2_extensions>
+      <qos>
+        <five_qi>9</five_qi>
+        <rlc>
+          <mode>am</mode>
+          <am>
+            <tx>
+              <sn>18</sn>
+              <t-poll-retransmit>100</t-poll-retransmit>
+              <max-retx-threshold>32</max-retx-threshold>
+              <poll-pdu>16</poll-pdu>
+              <poll-byte>-1</poll-byte>
+              <queue-size>16384</queue-size>
+            </tx>
+            <rx>
+              <sn>18</sn>
+              <t-reassembly>20</t-reassembly>
+              <t-status-prohibit>10</t-status-prohibit>
+            </rx>
+          </am>
+        </rlc>
+        <pdcp>
+          <tx>
+            <sn>18</sn>
+            <discard_timer>1500</discard_timer>
+          </tx>
+          <rx>
+            <sn>18</sn>
+            <t_reordering>220</t_reordering>
+          </rx>
+        </pdcp>
+      </qos>
         <ocudu_log_extensions>
           <filename>/tmp/cu.log</filename>
           <all_level>warning</all_level>
@@ -431,6 +462,12 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
       <ocudu_e2_extensions>
         <enable_cu_up_e2>true</enable_cu_up_e2>
       </ocudu_e2_extensions>
+      <qos>
+        <five_qi>9</five_qi>
+        <f1u_cu_up>
+          <backoff_timer>5</backoff_timer>
+        </f1u_cu_up>
+      </qos>
 
       <ocudu_metrics_extensions>
         <periodicity>

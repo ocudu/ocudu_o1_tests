@@ -98,7 +98,7 @@ def _update_rrm_policy_min_ratio(manager, value: int):
 
 
 @mark.timeout(180)
-def test_initial_configuration_written(config_path: Path, load_config):
+def test_initial_configuration_written(config_path: Path, load_config, assert_qos_srbs_rendered):
     logger.info("Ensure the adapter writes the initial configuration file.")
     config = load_config()
     assert "cells" in config, "cells section not found in config"
@@ -119,6 +119,7 @@ def test_initial_configuration_written(config_path: Path, load_config):
             "bind_addrs": ["127.0.0.1"],
             "e2sm_kpm_enabled": True,
         }
+    assert_qos_srbs_rendered(config)
 
 
 @mark.timeout(240)

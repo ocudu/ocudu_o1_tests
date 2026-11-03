@@ -445,6 +445,41 @@ def set_pm_performance_metrics():
     return _set
 
 
+def _yaml_tree(element: ET.Element):
+    """An XML subtree as the gNB reads it from YAML: containers as mappings, leaves as YAML scalars."""
+    if len(element):
+        return {_localname(child.tag): _yaml_tree(child) for child in element}
+    return yaml.safe_load(element.text) if (element.text or "").strip() else {}
+
+
+@pytest.fixture()
+def assert_qos_srbs_rendered(netconf_manager):
+    """Return a callable that checks the rendered qos and srbs lists against the running datastore.
+
+    Each function models only its own subsections of a qos entry, so the expected entries are
+    merged over the functions by five_qi; srbs sits on the DU only and is keyed by srb_id.
+    """
+
+    def _assert(config: dict) -> None:
+        root = ET.fromstring(netconf_manager.get_config(source="running").data_xml)
+        qos, srbs = {}, {}
+        for ext in root.iter():
+            if not _localname(ext.tag).endswith("function_extensions"):
+                continue
+            for child in ext:
+                if _localname(child.tag) == "qos":
+                    entry = _yaml_tree(child)
+                    qos.setdefault(entry["five_qi"], {}).update(entry)
+                elif _localname(child.tag) == "srbs":
+                    entry = _yaml_tree(child)
+                    srbs[entry["srb_id"]] = entry
+
+        assert {e["five_qi"]: e for e in config.get("qos", [])} == qos, "rendered qos differs from NETCONF"
+        assert {e["srb_id"]: e for e in config.get("srbs", [])} == srbs, "rendered srbs differs from NETCONF"
+
+    return _assert
+
+
 _SMO_PAYLOAD_ROOT = "/opt/mock-smo/payloads"
 
 

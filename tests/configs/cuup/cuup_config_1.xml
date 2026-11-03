@@ -92,6 +92,12 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
         <bind_addrs>127.0.0.1</bind_addrs>
         <e2sm_kpm_enabled>true</e2sm_kpm_enabled>
       </ocudu_e2_extensions>
+      <qos>
+        <five_qi>9</five_qi>
+        <f1u_cu_up>
+          <backoff_timer>5</backoff_timer>
+        </f1u_cu_up>
+      </qos>
       <ocudu_log_extensions>
         <filename>/tmp/cuup.log</filename>
         <all_level>warning</all_level>
