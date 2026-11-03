@@ -106,6 +106,7 @@ def test_initial_configuration_written(config_path: Path, load_config):
     assert "ssb" in first_cell, "ssb section missing in first cell"
     assert "ssb_block_power_dbm" in first_cell["ssb"], "ssb block power missing"
     assert "warn_on_drop" in config.get("du", {}), "warn_on_drop missing under du"
+    assert {"enable_du_e2", "enable_cu_cp_e2", "enable_cu_up_e2", "addrs", "port"} <= set(config["e2"]), "e2 section incomplete"
 
 
 @mark.timeout(240)

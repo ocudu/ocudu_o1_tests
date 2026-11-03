@@ -322,6 +322,13 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
       </EP_F1C>
 
       <ocudu_gnbcucpfunction_extensions xmlns="urn:ocudu-gnbcucpfunction-extension:1.0">
+        <ocudu_e2_extensions>
+          <enable_cu_cp_e2>false</enable_cu_cp_e2>
+          <addrs>127.0.0.1</addrs>
+          <port>36421</port>
+          <bind_addrs>127.0.0.1</bind_addrs>
+          <e2sm_kpm_enabled>true</e2sm_kpm_enabled>
+        </ocudu_e2_extensions>
         <!-- Tracking Area Code advertised to the AMF in the NGAP supported-TA list. Needed on
              a standalone CU-CP, where there is no co-located DU cell to source nRTAC from. -->
         <nRTAC>7</nRTAC>

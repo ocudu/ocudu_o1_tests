@@ -17,6 +17,7 @@ def test_initial_configuration_written(config_path: Path, load_config):
     assert "cu_up" in config, "cu_up section not found in config"
     assert "amf" in config["cu_cp"], "amf section missing under cu_cp"
     assert "f1ap" in config["cu_cp"], "f1ap section missing under cu_cp"
+    assert {"enable_cu_cp_e2", "enable_cu_up_e2", "addrs", "port"} <= set(config["e2"]), "e2 section incomplete"
 
 
 @mark.timeout(240)

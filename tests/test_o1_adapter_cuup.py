@@ -17,6 +17,7 @@ def test_initial_configuration_written(config_path: Path, load_config):
     assert "e1ap" in config["cu_up"], "e1ap section missing under cu_up"
     assert "ngu" in config["cu_up"], "ngu section missing under cu_up"
     assert "f1u" in config["cu_up"], "f1u section missing under cu_up"
+    assert {"enable_cu_up_e2", "addrs", "port"} <= set(config["e2"]), "e2 section incomplete"
 
 
 @mark.timeout(240)
