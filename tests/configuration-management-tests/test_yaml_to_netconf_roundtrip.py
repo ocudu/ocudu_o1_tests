@@ -35,6 +35,7 @@ DU_YAML = {
             "dl_arfcn": 632628,
             "channel_bandwidth_MHz": 10,
             "common_scs": 30,
+            "band": 78,
             "plmn": "90170",
             "tac": 7,
             "nof_antennas_dl": 1,
@@ -85,6 +86,7 @@ def test_one_cell_with_its_sector_id_and_attributes(roundtrip):
     cell = back["cells"][0]
     assert cell["sector_id"] == 1
     assert (cell["pci"], cell["dl_arfcn"], cell["channel_bandwidth_MHz"], cell["common_scs"]) == (7, 632628, 10, 30)
+    assert cell["band"] == 78, "the band survives: the scaffold's base extension names the leaf"
     assert (str(cell["plmn"]), cell["tac"]) == ("90170", 7)
     assert cell["ssb"]["ssb_block_power_dbm"] == -10
     assert cell["prach"]["prach_config_index"] == 159
