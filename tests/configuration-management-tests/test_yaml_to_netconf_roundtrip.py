@@ -136,3 +136,35 @@ def test_a_cloned_cell_without_sector_id_takes_its_index(roundtrip):
     # the first two reuse the scaffold's cells (0 and 1); the third is a clone numbered by its index
     assert [c["attributes"]["cellLocalId"] for c in cells] == ["0", "1", "2"]
     assert [c["sector_id"] for c in back["cells"]] == [0, 1, 2]
+
+
+def test_a_cells_less_yaml_describes_its_one_cell_through_cell_cfg(roundtrip):
+    """The gNB's one-cell form (no cells list, the cell in cell_cfg) seeds one NRCellDU and
+    comes back as that cell."""
+    du_yaml = {k: v for k, v in DU_YAML.items() if k != "cells"}
+    du_yaml["cell_cfg"] = dict(DU_YAML["cells"][0], tac=7, plmn="90170")
+    xml, back = roundtrip(du_yaml)
+    cells = xmltodict.parse(xml)["ManagedElement"]["GNBDUFunction"]["NRCellDU"]
+    assert isinstance(cells, dict), "exactly one NRCellDU"
+    assert (cells["attributes"]["nRPCI"], cells["attributes"]["cellLocalId"]) == ("7", "1")
+    assert len(back["cells"]) == 1 and back["cells"][0]["pci"] == 7 and back["cells"][0]["sector_id"] == 1
+
+
+def test_a_cell_starts_from_cell_cfg_and_its_own_values_win(roundtrip):
+    """Every cells entry inherits from cell_cfg: a value only cell_cfg carries reaches the cell,
+    a nested block merges key by key, and the cell's own value wins."""
+    cell = dict(DU_YAML["cells"][0])
+    arfcn = cell.pop("dl_arfcn")
+    du_yaml = dict(DU_YAML, cells=[cell])
+    du_yaml["cell_cfg"] = {
+        "dl_arfcn": arfcn,
+        "pci": 1,
+        "prach": {"prach_frequency_start": 2, "zero_correlation_zone": 5},
+    }
+    _, back = roundtrip(du_yaml)
+    assert len(back["cells"]) == 1
+    got = back["cells"][0]
+    assert got["dl_arfcn"] == arfcn, "only cell_cfg carries it"
+    assert got["pci"] == 7, "the cell's own value wins"
+    assert got["prach"]["prach_frequency_start"] == 2 and got["prach"]["zero_correlation_zone"] == 0
+    assert got["prach"]["prach_config_index"] == 159
