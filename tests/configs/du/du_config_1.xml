@@ -460,6 +460,11 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
           </triggered_ul_grant>
         </mac>
       </srbs>
+      <ocudu_expert_execution_extensions>
+        <main_pool>
+          <task_queue_size>4096</task_queue_size>
+        </main_pool>
+      </ocudu_expert_execution_extensions>
       <ocudu_ru_sdr_extensions>
         <device_driver>uhd</device_driver>
         <device_args>type=b200,num_recv_frames=64,num_send_frames=64</device_args>

@@ -168,6 +168,14 @@ def edit_e2(netconf_manager):
 
 
 @pytest.fixture(scope="session")
+def running_main_pool(netconf_manager) -> dict:
+    """Return the main_pool leaves of the running config as text; the YANG allows one per ManagedElement."""
+    root = ET.fromstring(netconf_manager.get_config(source="running").data_xml)
+    pool = next((el for el in root.iter() if _localname(el.tag) == "main_pool"), [])
+    return {_localname(leaf.tag): (leaf.text or "").strip() for leaf in pool}
+
+
+@pytest.fixture(scope="session")
 def o1_adapter_base_url():
     """Return the base URL for the O1 adapter REST API."""
     host = os.getenv("O1_ADAPTER_HOST", "ocudu-o1-adapter")

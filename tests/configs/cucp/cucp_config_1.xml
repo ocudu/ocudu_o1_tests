@@ -360,6 +360,12 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
           </rx>
         </pdcp>
       </qos>
+        <ocudu_expert_execution_extensions>
+          <main_pool>
+            <task_queue_size>4096</task_queue_size>
+          </main_pool>
+        </ocudu_expert_execution_extensions>
+
         <!-- Tracking Area Code advertised to the AMF in the NGAP supported-TA list. Needed on
              a standalone CU-CP, where there is no co-located DU cell to source nRTAC from. -->
         <nRTAC>7</nRTAC>

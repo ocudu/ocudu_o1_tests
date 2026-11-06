@@ -91,7 +91,7 @@ def _update_rrm_policy_min_ratio(manager, value: int):
 
 @getattr(mark, "MVP-ARCH-INTF-5")
 @mark.timeout(180)
-def test_initial_configuration_written(config_path: Path, load_config, assert_qos_srbs_rendered):
+def test_initial_configuration_written(config_path: Path, load_config, assert_qos_srbs_rendered, running_main_pool):
     logger.info("Ensure the adapter writes the initial configuration file.")
     config = load_config()
     assert "cells" in config, "cells section not found in config"
@@ -112,6 +112,11 @@ def test_initial_configuration_written(config_path: Path, load_config, assert_qo
         }
     assert_qos_srbs_rendered(config)
     assert "nof_segments" in config.get("buffer_pool", {}), "nof_segments missing under buffer_pool"
+    main_pool = config.get("expert_execution", {}).get("threads", {}).get("main_pool")
+    assert main_pool, "main_pool missing under expert_execution.threads"
+    assert {key: str(value) for key, value in main_pool.items()} == running_main_pool, (
+        "main_pool differs from the running config"
+    )
 
 
 @getattr(mark, "MVP-ARCH-INTF-5")

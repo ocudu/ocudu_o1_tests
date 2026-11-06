@@ -353,6 +353,12 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
           <use_hugepages>false</use_hugepages>
         </ocudu_buffer_pool_extensions>
 
+        <ocudu_expert_execution_extensions>
+          <main_pool>
+            <task_queue_size>4096</task_queue_size>
+          </main_pool>
+        </ocudu_expert_execution_extensions>
+
         <ocudu_log_extensions>
           <filename>/tmp/cu.log</filename>
           <all_level>warning</all_level>
