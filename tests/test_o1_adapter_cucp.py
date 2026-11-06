@@ -31,6 +31,7 @@ def test_initial_configuration_written(config_path: Path, load_config, assert_qo
             "e2sm_kpm_enabled": True,
         }
     assert_qos_srbs_rendered(config)
+    assert "nof_segments" in config.get("buffer_pool", {}), "nof_segments missing under buffer_pool"
 
 @getattr(mark, "MVP-ARCH-INTF-8")
 @mark.timeout(240)

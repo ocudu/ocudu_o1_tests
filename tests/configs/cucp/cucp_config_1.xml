@@ -364,6 +364,12 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
              a standalone CU-CP, where there is no co-located DU cell to source nRTAC from. -->
         <nRTAC>7</nRTAC>
 
+        <ocudu_buffer_pool_extensions>
+          <nof_segments>1048576</nof_segments>
+          <segment_size>2048</segment_size>
+          <use_hugepages>false</use_hugepages>
+        </ocudu_buffer_pool_extensions>
+
         <ocudu_log_extensions>
           <filename>/tmp/cucp.log</filename>
           <all_level>warning</all_level>
