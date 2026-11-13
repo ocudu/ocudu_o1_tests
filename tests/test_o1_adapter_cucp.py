@@ -6,6 +6,8 @@ import logging
 from pathlib import Path
 from pytest import mark
 
+import requests
+
 logger = logging.getLogger(__name__)
 
 @getattr(mark, "MVP-ARCH-INTF-8")
@@ -37,3 +39,32 @@ def test_netconf_over_tls_rfc_7589(tls_netconf_manager):
     reply = tls_netconf_manager.get_config(source="running")
     xml = reply.data_xml
     assert xml and "<" in xml
+
+
+@mark.timeout(240)
+def test_e2_multihoming_rendered(edit_e2, load_config, o1_adapter_base_url, wait_for):
+    logger.info("A standalone CU-CP accepts several E2 addrs/bind_addrs and renders them as lists.")
+    session = requests.Session()
+    try:
+        # bind_addrs repeats 127.0.0.1 because the bundled config leaves it at its default.
+        edit_e2(
+            "cucp",
+            "<addrs>127.0.0.2</addrs><bind_addrs>127.0.0.1</bind_addrs><bind_addrs>127.0.0.2</bind_addrs>",
+        )
+        wait_for(
+            lambda: load_config()["e2"]["addrs"] == ["127.0.0.1", "127.0.0.2"]
+            and load_config()["e2"]["bind_addrs"] == ["127.0.0.1", "127.0.0.2"],
+            timeout=90,
+        )
+    finally:
+        edit_e2(
+            "cucp",
+            '<addrs nc:operation="remove">127.0.0.2</addrs>'
+            '<bind_addrs nc:operation="remove">127.0.0.2</bind_addrs>',
+        )
+        wait_for(lambda: load_config()["e2"]["addrs"] == ["127.0.0.1"], timeout=90)
+        session.post(f"{o1_adapter_base_url}/restarted", timeout=5)
+        wait_for(
+            lambda: session.get(f"{o1_adapter_base_url}/config-healthy", timeout=5).status_code == 200,
+            timeout=60,
+        )

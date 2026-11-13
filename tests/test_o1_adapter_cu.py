@@ -4,7 +4,9 @@
 
 import logging
 from pathlib import Path
-from pytest import mark
+from pytest import mark, raises
+
+from ncclient.operations import RPCError
 
 logger = logging.getLogger(__name__)
 
@@ -42,3 +44,18 @@ def test_netconf_over_tls_rfc_7589(tls_netconf_manager):
     reply = tls_netconf_manager.get_config(source="running")
     xml = reply.data_xml
     assert xml and "<" in xml
+
+
+@mark.timeout(60)
+@mark.parametrize(
+    ("function", "body", "reason"),
+    [
+        ("cucp", "<bind_addrs>127.0.0.1</bind_addrs><bind_addrs>127.0.0.2</bind_addrs>", "multi-homing"),
+        ("cuup", "<addrs>127.0.0.2</addrs>", "When condition"),
+    ],
+)
+def test_e2_edit_rejected(edit_e2, function, body, reason):
+    logger.info("The e2 YANG rejects multi-homing and RIC connection leaves outside the CU-CP.")
+    with raises(RPCError) as exc_info:
+        edit_e2(function, body)
+    assert reason in str(exc_info.value)

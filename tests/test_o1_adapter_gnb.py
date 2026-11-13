@@ -9,13 +9,14 @@ import json
 import logging
 import os
 from pathlib import Path
-from pytest import mark, skip
+from pytest import mark, raises, skip
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 import paramiko
 import requests
 import websockets
+from ncclient.operations import RPCError
 
 logger = logging.getLogger(__name__)
 
@@ -850,3 +851,20 @@ def test_energy_saving_switches_cell_off_and_on(
         assert requests.get(f"{o1_adapter_base_url}/config-healthy", timeout=5).status_code == 200
     finally:
         _remove_energy_saving_function(netconf_manager)
+
+
+@mark.timeout(60)
+@mark.parametrize(
+    ("function", "body", "reason"),
+    [
+        ("cucp", "<addrs>127.0.0.2</addrs>", "multi-homing"),
+        ("cucp", "<bind_addrs>127.0.0.1</bind_addrs><bind_addrs>127.0.0.2</bind_addrs>", "multi-homing"),
+        ("du", "<addrs>127.0.0.2</addrs>", "When condition"),
+        ("cuup", "<port>30000</port>", "When condition"),
+    ],
+)
+def test_e2_edit_rejected(edit_e2, function, body, reason):
+    logger.info("The e2 YANG rejects multi-homing and RIC connection leaves outside the CU-CP.")
+    with raises(RPCError) as exc_info:
+        edit_e2(function, body)
+    assert reason in str(exc_info.value)

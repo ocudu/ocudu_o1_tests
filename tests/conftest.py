@@ -82,6 +82,38 @@ def load_config(config_path: Path):
     return _loader
 
 
+@pytest.fixture
+def edit_e2(netconf_manager):
+    """Return a callable that edits ocudu_e2_extensions on one function ("cucp", "cuup" or "du")."""
+    functions = {
+        "cucp": ("GNBCUCPFunction", "gnbcucpfunction", "cucp1"),
+        "cuup": ("GNBCUUPFunction", "gnbcuupfunction", "cuup1"),
+        "du": ("GNBDUFunction", "gnbdufunction", "du1"),
+    }
+
+    def _edit(function: str, body: str):
+        node, module, fid = functions[function]
+        netconf_manager.edit_config(
+            target="running",
+            config=f"""
+            <config xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"
+                    xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0">
+              <ManagedElement xmlns="urn:3gpp:sa5:_3gpp-common-managed-element">
+                <id>ran1</id>
+                <{node} xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-{module}">
+                  <id>{fid}</id>
+                  <ocudu_{module}_extensions xmlns="urn:ocudu-{module}-extension:1.0">
+                    <ocudu_e2_extensions>{body}</ocudu_e2_extensions>
+                  </ocudu_{module}_extensions>
+                </{node}>
+              </ManagedElement>
+            </config>
+            """,
+        )
+
+    return _edit
+
+
 @pytest.fixture(scope="session")
 def o1_adapter_base_url():
     """Return the base URL for the O1 adapter REST API."""
