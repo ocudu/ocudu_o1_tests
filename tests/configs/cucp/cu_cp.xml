@@ -1,0 +1,120 @@
+<!--
+SPDX-FileCopyrightText: Copyright (C) 2021-2026 Software Radio Systems Limited
+SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
+SPDX-License-Identifier: BSD-3-Clause-Open-MPI
+-->
+<ManagedElement xmlns="urn:3gpp:sa5:_3gpp-common-managed-element">
+  <id>ran1</id>
+  <attributes>
+    <priorityLabel>1</priorityLabel>
+  </attributes>
+  <GNBCUCPFunction xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-gnbcucpfunction">
+    <id>cucp1</id>
+    <attributes>
+      <gNBId>1</gNBId>
+      <gNBIdLength>24</gNBIdLength>
+      <gNBCUName>ocuducu1</gNBCUName>
+      <pLMNId>
+        <mcc>001</mcc>
+        <mnc>01</mnc>
+      </pLMNId>
+      <priorityLabel>1</priorityLabel>
+      <qceIdMappingInfoList>
+        <idx>0</idx>
+        <qoECollectionEntityAddress>0.0.0.0</qoECollectionEntityAddress>
+        <qoECollectionEntityIdentity>unused</qoECollectionEntityIdentity>
+        <pLMNTarget>
+          <mcc>001</mcc>
+          <mnc>01</mnc>
+        </pLMNTarget>
+      </qceIdMappingInfoList>
+      <mappingSetIDBackhaulAddressList>
+        <idx>0</idx>
+        <setId>0</setId>
+        <backhaulAddress>
+          <gNBId>1</gNBId>
+          <tAI>
+            <plmnId>
+              <mcc>001</mcc>
+              <mnc>01</mnc>
+            </plmnId>
+            <tac>0007</tac>
+          </tAI>
+        </backhaulAddress>
+      </mappingSetIDBackhaulAddressList>
+      <tceIDMappingInfoList>
+        <idx>0</idx>
+        <tceIPAddress>0.0.0.0</tceIPAddress>
+        <tceID>0</tceID>
+        <pLMNTarget>
+          <mcc>001</mcc>
+          <mnc>01</mnc>
+        </pLMNTarget>
+      </tceIDMappingInfoList>
+    </attributes>
+    <RRMPolicyRatio xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-rrmpolicy">
+      <id>rrm_policy1</id>
+      <attributes>
+        <resourceType>DRB</resourceType>
+        <rRMPolicyMemberList>
+          <mcc>001</mcc>
+          <mnc>01</mnc>
+          <sd>ff:ff:ff</sd>
+          <sst>1</sst>
+        </rRMPolicyMemberList>
+        <rRMPolicyMaxRatio>100</rRMPolicyMaxRatio>
+        <rRMPolicyMinRatio>0</rRMPolicyMinRatio>
+        <rRMPolicyDedicatedRatio>0</rRMPolicyDedicatedRatio>
+      </attributes>
+    </RRMPolicyRatio>
+    <EP_NgC xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-ep">
+      <id>ngc1</id>
+      <attributes>
+        <localAddress>
+          <ipAddress>127.0.0.1</ipAddress>
+          <vlanId>0</vlanId>
+        </localAddress>
+        <remoteAddress>127.0.1.100</remoteAddress>
+      </attributes>
+    </EP_NgC>
+    <EP_E1 xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-ep">
+      <id>e11</id>
+      <attributes>
+        <localAddress>
+          <ipAddress>127.0.20.1</ipAddress>
+          <vlanId>0</vlanId>
+        </localAddress>
+      </attributes>
+    </EP_E1>
+    <EP_F1C xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-ep">
+      <id>f1c1</id>
+      <attributes>
+        <localAddress>
+          <ipAddress>127.0.10.1</ipAddress>
+          <vlanId>0</vlanId>
+        </localAddress>
+      </attributes>
+    </EP_F1C>
+    <ocudu_gnbcucpfunction_extensions xmlns="urn:ocudu-gnbcucpfunction-extension:1.0">
+      <nRTAC>7</nRTAC>
+      <ocudu_log_extensions>
+        <filename>/tmp/cu_cp.log</filename>
+        <all_level>warning</all_level>
+      </ocudu_log_extensions>
+      <ocudu_pcap_extensions>
+        <ngap>
+          <filename>/tmp/cu_cp_ngap.pcap</filename>
+          <enable>true</enable>
+        </ngap>
+        <f1ap>
+          <filename>/tmp/cu_cp_f1ap.pcap</filename>
+          <enable>true</enable>
+        </f1ap>
+        <e1ap>
+          <filename>/tmp/cu_cp_e1ap.pcap</filename>
+          <enable>true</enable>
+        </e1ap>
+      </ocudu_pcap_extensions>
+    </ocudu_gnbcucpfunction_extensions>
+  </GNBCUCPFunction>
+</ManagedElement>

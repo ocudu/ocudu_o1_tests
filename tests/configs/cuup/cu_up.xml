@@ -1,0 +1,74 @@
+<!--
+SPDX-FileCopyrightText: Copyright (C) 2021-2026 Software Radio Systems Limited
+SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
+SPDX-License-Identifier: BSD-3-Clause-Open-MPI
+-->
+<ManagedElement xmlns="urn:3gpp:sa5:_3gpp-common-managed-element">
+  <id>ran1</id>
+  <attributes>
+    <priorityLabel>1</priorityLabel>
+  </attributes>
+  <GNBCUUPFunction xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-gnbcuupfunction">
+    <id>cuup1</id>
+    <attributes>
+      <priorityLabel>1</priorityLabel>
+      <gNBCUUPId>1</gNBCUUPId>
+      <gNBId>1</gNBId>
+      <gNBIdLength>24</gNBIdLength>
+      <pLMNInfoList>
+        <mcc>001</mcc>
+        <mnc>01</mnc>
+        <sd>ff:ff:ff</sd>
+        <sst>1</sst>
+      </pLMNInfoList>
+    </attributes>
+    <EP_E1 xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-ep">
+      <id>e11</id>
+      <attributes>
+        <localAddress>
+          <ipAddress>127.0.20.2</ipAddress>
+          <vlanId>0</vlanId>
+        </localAddress>
+        <remoteAddress>127.0.20.1</remoteAddress>
+      </attributes>
+    </EP_E1>
+    <EP_NgU xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-ep">
+      <id>ngu1</id>
+      <attributes>
+        <localAddress>
+          <ipAddress>127.0.0.1</ipAddress>
+          <vlanId>0</vlanId>
+        </localAddress>
+      </attributes>
+    </EP_NgU>
+    <EP_F1U xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-ep">
+      <id>f1u1</id>
+      <attributes>
+        <localAddress>
+          <ipAddress>127.0.10.1</ipAddress>
+          <vlanId>0</vlanId>
+        </localAddress>
+      </attributes>
+    </EP_F1U>
+    <ocudu_gnbcuupfunction_extensions xmlns="urn:ocudu-gnbcuupfunction-extension:1.0">
+      <ocudu_log_extensions>
+        <filename>/tmp/cu_up.log</filename>
+        <all_level>warning</all_level>
+      </ocudu_log_extensions>
+      <ocudu_pcap_extensions>
+        <n3>
+          <filename>/tmp/cu_up_n3.pcap</filename>
+          <enable>true</enable>
+        </n3>
+        <e1ap>
+          <filename>/tmp/cu_up_e1ap.pcap</filename>
+          <enable>true</enable>
+        </e1ap>
+        <f1u>
+          <filename>/tmp/cu_up_f1u.pcap</filename>
+          <enable>true</enable>
+        </f1u>
+      </ocudu_pcap_extensions>
+    </ocudu_gnbcuupfunction_extensions>
+  </GNBCUUPFunction>
+</ManagedElement>
