@@ -260,6 +260,7 @@ services:
       O1_ADAPTER_COMMIT: ${O1_ADAPTER_COMMIT:-}
       CI_COMMIT_SHA: ${CI_COMMIT_SHA:-}
       CI_JOB_URL: ${CI_JOB_URL:-}
+      CURRENT_CONFIG_NAME: ${CURRENT_CONFIG_NAME:-bundled}
       PYTEST_ADDOPTS: ${PYTEST_ADDOPTS:--vv test_o1_adapter_gnb.py}
     volumes:
       - shared-data:/tmp
