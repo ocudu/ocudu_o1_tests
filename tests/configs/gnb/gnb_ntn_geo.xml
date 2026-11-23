@@ -731,12 +731,18 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
               <ta_report>true</ta_report>
               <ta_report_offset_threshold>2.0</ta_report_offset_threshold>
               <ta_report_sr_enabled>true</ta_report_sr_enabled>
+              <ue_specific_koffset_enabled>true</ue_specific_koffset_enabled>
+              <ue_specific_koffset_margin>3</ue_specific_koffset_margin>
               <use_state_vector>true</use_state_vector>
               <t_service>2026-12-01T00:00:00Z</t_service>
               <reference_location>
                 <latitude>53.3498</latitude>
                 <longitude>-6.2603</longitude>
               </reference_location>
+              <moving_ref_location>
+                <latitude>48.8566</latitude>
+                <longitude>2.3522</longitude>
+              </moving_ref_location>
               <sat_switch_with_resync>
                 <satellite_idx>1</satellite_idx>
                 <t_service_start>2026-11-30T23:59:00Z</t_service_start>

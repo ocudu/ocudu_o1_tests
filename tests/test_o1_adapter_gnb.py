@@ -7,8 +7,9 @@ import gzip
 import io
 import json
 import logging
+import os
 from pathlib import Path
-from pytest import mark
+from pytest import mark, skip
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
@@ -113,6 +114,47 @@ def test_rendered_configuration_accepts_dryrun(dryrun_result):
     assert dryrun_result["status_code"] == 0, (
         f"dry-run failed:\n{dryrun_result['logs']}"
     )
+
+
+# Rendered cells[0].ntn per config in tests/configs/gnb/. The dryrun alone passes when the
+# adapter drops a leaf, so pin the whole section.
+_EXPECTED_NTN_CELL = {
+    "gnb_ntn_geo": {
+        "satellite_idx": 0,
+        "cell_specific_koffset": 150,
+        "k_mac": 2,
+        "ntn_ul_sync_validity_dur": 900,
+        "ta_report": True,
+        "ta_report_offset_threshold": 2.0,
+        "ta_report_sr_enabled": True,
+        "ue_specific_koffset_enabled": True,
+        "ue_specific_koffset_margin": 3,
+        "use_state_vector": True,
+        "t_service": 1796083200000,  # 2026-12-01T00:00:00Z
+        "reference_location": {"latitude": 53.3498, "longitude": -6.2603},
+        "moving_ref_location": {"latitude": 48.8566, "longitude": 2.3522},
+        "sat_switch_with_resync": {
+            "satellite_idx": 1,
+            "t_service_start": 1796083140000,  # 2026-11-30T23:59:00Z
+            "polarization": {"dl": "lhcp"},
+        },
+        # The XML lists idx 1 first: the list must come out in idx order, without idx.
+        "ncells": [
+            {"satellite_idx": 0, "pci": 2, "polarization": {"dl": "rhcp"}},
+            {"satellite_idx": 1, "pci": 3, "polarization": {}},
+        ],
+    },
+}
+
+
+@mark.timeout(60)
+def test_rendered_ntn_cell(load_config):
+    # Look the config up by name: skipping on a missing ntn section would hide a dropped section.
+    expected = _EXPECTED_NTN_CELL.get(os.getenv("CURRENT_CONFIG_NAME"))
+    if expected is None:
+        skip("config has no NTN cell")
+    logger.info("Ensure the adapter renders the NTN section of the first cell.")
+    assert load_config()["cells"][0].get("ntn") == expected
 
 
 @mark.timeout(60)
