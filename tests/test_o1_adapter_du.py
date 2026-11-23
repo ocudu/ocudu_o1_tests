@@ -253,6 +253,61 @@ def test_mplane_nacm_write_denied(mock_ru_tls_manager):
     assert exc_info.value.tag == "access-denied"
 
 
+_NACM_TEST_RULE_LIST = "o1-tests-deny-nrcelldu"
+
+
+@mark.timeout(60)
+def test_default_tls_client_subject_to_nacm(tls_netconf_manager, load_config):
+    logger.info("NACM governs the default TLS client; a deny rule for its group refuses the write.")
+    # The deny is scoped to one module: a deny-all would also block removing it again,
+    # and the SSH user shares the o1-admin group, so nothing could recover the server.
+    tls_netconf_manager.edit_config(
+        target="running",
+        config=f"""
+        <config xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
+          <nacm xmlns="urn:ietf:params:xml:ns:yang:ietf-netconf-acm"
+                xmlns:yang="urn:ietf:params:xml:ns:yang:1">
+            <rule-list yang:insert="first">
+              <name>{_NACM_TEST_RULE_LIST}</name>
+              <group>o1-admin</group>
+              <rule>
+                <name>deny-nrcelldu-write</name>
+                <module-name>_3gpp-nr-nrm-nrcelldu</module-name>
+                <access-operations>create update delete</access-operations>
+                <action>deny</action>
+              </rule>
+            </rule-list>
+          </nacm>
+        </config>
+        """,
+    )
+    initial_pci = int(load_config()["cells"][0]["pci"])
+    refused = False
+    try:
+        # A new PCI value, since sysrepo skips the NACM check when the merge produces no diff.
+        with raises(RPCError) as exc_info:
+            _update_cell_pci(tls_netconf_manager, (initial_pci + 1) % 504)
+        refused = True
+        # The recovery user (CN=root) bypasses NACM, so the edit above would succeed.
+        assert exc_info.value.tag == "access-denied"
+    finally:
+        tls_netconf_manager.edit_config(
+            target="running",
+            config=f"""
+            <config xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"
+                    xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0">
+              <nacm xmlns="urn:ietf:params:xml:ns:yang:ietf-netconf-acm">
+                <rule-list nc:operation="remove">
+                  <name>{_NACM_TEST_RULE_LIST}</name>
+                </rule-list>
+              </nacm>
+            </config>
+            """,
+        )
+        if not refused:
+            _update_cell_pci(tls_netconf_manager, initial_pci)
+
+
 @getattr(mark, "MVP-ARCH-INTF-5")
 @mark.timeout(240)
 def test_rrm_policy_ratio_update_sends_ws_command(
