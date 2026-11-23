@@ -144,6 +144,8 @@ _EXPECTED_NTN_CELL = {
             {"satellite_idx": 1, "pci": 3, "polarization": {}},
         ],
     },
+    # TN cell that only advertises an NTN neighbour.
+    "gnb_tn_ntn_ncells": {"ncells": [{"satellite_idx": 1, "pci": 5}]},
 }
 
 
