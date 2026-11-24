@@ -60,6 +60,10 @@ SESSION_ARGS = dict(  # noqa: C408 - readable defaults shared by all tests
     ru_supervision_interval=60,
     ru_supervision_guard=10,
     ru_datastore="running",
+    # what o1_adapter.py sets from --ru_known_hosts/--ru_no_hostkey_verify; the mock RU
+    # generates a new host key on every start, so the real-connect tests do not verify it
+    ru_hostkey_verify=False,
+    ru_ssh_config=None,
 )
 
 

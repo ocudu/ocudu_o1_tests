@@ -459,6 +459,9 @@ def _sim_args():
         ru_supervision_interval=60,
         ru_supervision_guard=10,
         ru_datastore="running",
+        # the mock RU generates a new host key on every start
+        ru_hostkey_verify=False,
+        ru_ssh_config=None,
     )
 
 

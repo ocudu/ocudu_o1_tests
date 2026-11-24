@@ -10,6 +10,25 @@ x-netconf-client-env: &netconf_client_env
 
 services:
 
+  # The netconf-server's SSH host key and the known_hosts the o1 adapter verifies it
+  # against, generated once per volume. Root, because the fresh volume is root-owned;
+  # the key is handed to the netconf image's user (1000).
+  netconf_hostkey:
+    image: ${NETCONF_IMAGE_REPO}:${NETCONF_COMMIT}
+    build:
+      context: ocudu_elements/ocudu_netconf
+      dockerfile: Dockerfile
+    user: "0"
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        set -e;
+        [ -f /keys/ssh_host_ed25519_key ] || ssh-keygen -q -t ed25519 -N '' -f /keys/ssh_host_ed25519_key;
+        chown 1000:1000 /keys/ssh_host_ed25519_key; chmod 0600 /keys/ssh_host_ed25519_key;
+        printf '[172.21.0.14]:830 %s\n' "$$(cut -d' ' -f1,2 /keys/ssh_host_ed25519_key.pub)" > /keys/known_hosts
+    volumes:
+      - netconf-ssh:/keys
+
   netconf:
     image: ${NETCONF_IMAGE_REPO}:${NETCONF_COMMIT}
     build:
@@ -19,8 +38,11 @@ services:
     #   --config gnb
     #   --config du --custom-config /config/default_config_1.xml
     entrypoint: ["sh", "-c"]
-    command: ["exec /usr/local/bin/entrypoint.sh ${NETCONF_ARGS:---config gnb}"]
+    command: ["exec /usr/local/bin/entrypoint.sh ${NETCONF_ARGS:---config gnb} --ssh-hostkey-dir /etc/netconf-ssh"]
     container_name: ocudu-netconf
+    depends_on:
+      netconf_hostkey:
+        condition: service_completed_successfully
     environment:
       # The only password login the image offers (it ships no default logins). SDNC 3.2.x
       # uses it too (ODL netconf 8 has no keyboard-interactive): smo.env sets sdnr/sdnr.
@@ -38,6 +60,7 @@ services:
       # a CA + server + client cert into here on first start (if empty); production
       # deployments override this mount with their own ca.crt/server.{crt,key}.
       - netconf-tls-certs:/etc/netconf-tls
+      - netconf-ssh:/etc/netconf-ssh:ro
     networks:
       smo:
         ipv4_address: 172.21.0.14
@@ -84,6 +107,7 @@ services:
         --profile ${O1_ADAPTER_PROFILE:-gnb}
         --ves_host ocudu-mock-smo --ves_port 9560 --ves_scheme http
         --pm_dir /pm --pm_sftp_url sftp://pm@ocudu-pm-sftp:22/pm
+        --netconf_hostkey_verify --netconf_known_hosts /etc/netconf-ssh/known_hosts
     healthcheck:
       test: python3 -c "import urllib.request; urllib.request.urlopen('http://localhost:5000/status')"
       interval: 10s
@@ -106,6 +130,7 @@ services:
       # Save generated config file to /tmp/config.yml and make it available to the test container
       - shared-data:/tmp
       - pm-files:/pm
+      - netconf-ssh:/etc/netconf-ssh:ro
     networks:
       smo:
         ipv4_address: 172.21.0.13
@@ -285,6 +310,7 @@ volumes:
   shared-data:
   o1-test-results:
   netconf-tls-certs:
+  netconf-ssh:
   mock-ru-tls-certs:
   pm-files:
 
