@@ -104,6 +104,9 @@ class _RecordingRuConfig:
     def activate_full_config(self, config_dict):
         self.calls.append(("activate_full_config", config_dict is SYNTHETIC_LAYOUT))
 
+    def get_ru_info(self, strict=False):  # noqa: ARG002
+        return {"restart_datetime": "after-sync", "restart_cause": "POWER-ON"}
+
     def wait_for_carriers_ready(self, timeout_s=120, poll_interval_s=5, strict=False):  # noqa: ARG002
         assert strict is True, "the provisioner must read carrier state strictly"
         self.calls.append(("wait_for_carriers_ready",))
@@ -1073,9 +1076,57 @@ def test_ru_status_ready_only_when_supervised_and_active(o1_adapter_src):
     not_locked = {**active, "phase": PHASE_SYNC_NOT_LOCKED}
     supervised = {"ru_mplane_state": "SUPERVISED"}
 
-    assert ru_status(supervised, active, True) == {"session": "SUPERVISED", "provisioning": active, "ready": True}
+    assert ru_status(supervised, active, True) == {
+        "session": "SUPERVISED",
+        "provisioning": active,
+        "ready": True,
+        "ru_info": None,
+    }
     assert ru_status(supervised, not_locked, True)["ready"] is False
     for session in ("DISCONNECTED", "CONNECTING", "DEGRADED"):
         assert ru_status({"ru_mplane_state": session}, active, True)["ready"] is False
-    assert ru_status(supervised, not_locked, False) == {"session": "SUPERVISED", "provisioning": None, "ready": True}
+    assert ru_status(supervised, not_locked, False) == {
+        "session": "SUPERVISED",
+        "provisioning": None,
+        "ready": True,
+        "ru_info": None,
+    }
     assert ru_status({}, active, False)["session"] == "DISCONNECTED"
+    assert ru_status(supervised, active, True, {"serial_num": "s"})["ru_info"] == {"serial_num": "s"}
+
+
+@mark.timeout(60)
+def test_record_ru_info_stores_and_warns_on_watchdog_restart(o1_adapter_src, caplog):
+    """The cycle handler stores the O-RU information and warns when the O-RU
+    restarted because its supervision watchdog expired."""
+    from ru_provisioner import record_ru_info
+
+    app_state = _app_state(o1_adapter_src)
+    info = {"restart_cause": "SUPERVISION-WATCHDOG", "restart_datetime": "2026-10-30T12:15:41Z"}
+    with caplog.at_level(logging.INFO):
+        record_ru_info(app_state)(SimpleNamespace(get_ru_info=lambda: info))
+    assert app_state.ru_info == info
+    assert "supervision watchdog expired" in caplog.text
+
+    caplog.clear()
+    record_ru_info(app_state)(SimpleNamespace(get_ru_info=lambda: {**info, "restart_cause": "POWER-ON"}))
+    assert "supervision watchdog expired" not in caplog.text
+
+
+@mark.timeout(60)
+def test_provision_rereads_ru_info_once_sync_locked(o1_adapter_src):
+    """restart-datetime is only valid once the O-RU is synchronized: the
+    provisioner reads the O-RU information again after sync-state LOCKED."""
+    from ru_provisioner import RuProvisioner
+
+    app_state = _app_state(o1_adapter_src)
+    app_state.ru_info = {"restart_datetime": "freerun"}
+    ru_config = _RecordingRuConfig(sync_states=["FREERUN", "LOCKED"])
+    RuProvisioner(SYNTHETIC_LAYOUT, sync_timeout_s=7, sync_poll_s=0.01, app_state=app_state).provision(ru_config)
+    assert app_state.ru_info["restart_datetime"] == "after-sync"
+
+    app_state.ru_info = {"restart_datetime": "freerun"}
+    RuProvisioner(SYNTHETIC_LAYOUT, sync_timeout_s=0.05, sync_poll_s=0.01, app_state=app_state).provision(
+        _RecordingRuConfig(sync_states=[])
+    )
+    assert app_state.ru_info["restart_datetime"] == "freerun", "never LOCKED: nothing to correct"
