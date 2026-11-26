@@ -67,6 +67,14 @@ After the run, `log/` contains, per iteration, the JUnit report `out_<profile>_<
 See [`ocudu_elements/ocudu_netconf/README.md`](ocudu_elements/ocudu_netconf/README.md) for the netconf container's `--enable-tls` flag, the dual-mode cert dir behavior, and the `cert-to-name` mapping that turns a client cert's CN into the NETCONF username.
 
 
+# Seeding netconf from a gNB config
+
+`tests/configuration-management-tests/test_seed_roundtrip.py` (part of the `du` job) converts each YAML config under
+`tests/configs/seed/` with the adapter's `yaml_to_netconf.py` over the netconf profile's bundled config, checks that
+the seed renders back to the same config with the adapter's templates (only the listed residual keys may be left
+over), and starts the netconf image of the run with the seed as its `--custom-config`. The file name's prefix names
+the profile (`gnb_`, `cu_`, `cucp_`, `cuup_`, `du_`); a new input needs its expected residual in the test's `CASES`.
+
 # Checking ODL/SDNR YANG compatibility
 
 OpenDaylight's YANG parser is stricter than libyang's, so the netconf server can boot clean and still lose whole subtrees when SDNR mounts it — which is how the 3GPP NRM tree went missing from ODLUX in July 2026. `run_yang_gate.py` catches that class of regression without booting the SMO:

@@ -278,6 +278,8 @@ services:
       O1_ADAPTER_PORT: "5000"
       CONFIG_PATH: /tmp/config.yaml
       O1_ADAPTER_SRC: /opt/o1_adapter/src
+      # The netconf image of this run, which the seed suite starts with each seed it builds.
+      NETCONF_IMAGE: ${NETCONF_IMAGE_REPO}:${NETCONF_COMMIT}
       MOCK_GNB_EVENT_LOG: /tmp/mock_gnb_events.jsonl
       MOCK_SMO_EVENT_LOG: /tmp/mock_smo_events.jsonl
       OCUDU_COMMIT: ${OCUDU_COMMIT:-}
@@ -298,6 +300,8 @@ services:
       - ./ocudu_elements/ocudu_o1_adapter:/opt/o1_adapter:ro
       # The netconf YANG, to check the adapter's hand-kept leaf tables against it.
       - ./ocudu_elements/ocudu_netconf/custom_yangs:/opt/netconf/custom_yangs:ro
+      # The netconf profiles' bundled configs, the scaffolds yaml_to_netconf builds seeds over.
+      - ./ocudu_elements/ocudu_netconf/configs:/opt/netconf/configs:ro
       # The daemon that runs this compose project (in CI the job's own dind), so the
       # notification-injection tests can exec into the mock RU container.
       - /var/run/docker.sock:/var/run/docker.sock

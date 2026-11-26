@@ -1,0 +1,122 @@
+# SPDX-FileCopyrightText: Copyright (C) 2021-2026 Software Radio Systems Limited
+# SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
+# SPDX-License-Identifier: BSD-3-Clause-Open-MPI
+
+# A gNB without a core: SIB2/3/4/5/16 and ETWS, and mobility between its two cells and a cell of another gNB.
+gnb_id: 411
+gnb_id_bit_length: 22
+ru_dummy: {}
+cell_cfg:
+  dl_arfcn: 632628
+  band: 78
+  channel_bandwidth_MHz: 20
+  common_scs: 30
+  plmn: "00101"
+  tac: 7
+  sib:
+    si_window_length: 80
+    si_sched_info:
+      - si_period: 32
+        sib_mapping: [2, 3]
+      - si_period: 64
+        sib_mapping: [4]
+      - si_period: 128
+        sib_mapping: [5]
+      - si_period: 128
+        sib_mapping: [16]
+        si_window_position: 7
+    sib2:
+      q_hyst: 3
+      thresh_serving_low_p: 0
+      cell_reselection_priority: 6
+      q_rx_lev_min: -70
+      s_intra_search_p: 62
+      t_reselection_nr: 1
+    sib3:
+      intra_freq_neigh_cell_list:
+        - pci: 3
+          q_offset_cell: 0
+      intra_freq_excluded_cell_list:
+        - start: 100
+          size: 4
+    sib4:
+      inter_freq_carrier_freq_list:
+        - arfcn: 637212
+          ssb_scs: 30
+          q_rx_lev_min: -70
+          thresh_x_high_p: 4
+          thresh_x_low_p: 2
+          q_offset_freq: 0
+    sib5:
+      t_reselection_eutra: 1
+      carrier_freq_list_eutra:
+        - earfcn: 6300
+          allowed_meas_bandwidth: 50
+          presence_antenna_port1: true
+          cell_reselection_priority: 5
+          q_rx_lev_min: -64
+    sib16:
+      freq_prio_list_slicing:
+        - dl_implicit_carrier_freq: 0
+          slice_info_list:
+            - nsag_id: 7
+              allowed: true
+              reselection_priority: "1.2"
+              cells_allowed:
+                - start: 10
+                  size: 4
+    etws:
+      si_period: 256
+cells:
+  - pci: 1
+  - pci: 2
+cu_cp:
+  amf:
+    no_core: true
+  mobility:
+    trigger_handover_from_measurements: true
+    report_configs:
+      - report_cfg_id: 1
+        report_type: periodical
+        report_interval_ms: 1024
+      - report_cfg_id: 2
+        report_type: event_triggered
+        event_triggered_report_type: a3
+        meas_trigger_quantity: rsrp
+        meas_trigger_quantity_offset_db: 6
+        hysteresis_db: 2
+        time_to_trigger_ms: 256
+        report_interval_ms: 1024
+    cells:
+      - nr_cell_id: 6733824
+        periodic_report_cfg_id: 1
+        ncells:
+          - nr_cell_id: 6733825
+            report_configs: [2]
+          - nr_cell_id: 6750208
+            report_configs: [2]
+      - nr_cell_id: 6733825
+        periodic_report_cfg_id: 1
+        ncells:
+          - nr_cell_id: 6733824
+            report_configs: [2]
+      - nr_cell_id: 6750208
+        gnb_id_bit_length: 22
+        pci: 100
+        plmn: "00101"
+        tac: 7
+        band: 78
+        ssb_arfcn: 632628
+        ssb_scs: 30
+        ssb_period: 20
+        ssb_offset: 6
+        ssb_duration: 1
+cu_up:
+  ngu:
+    no_core: true
+metrics:
+  enable_json: true
+  enable_verbose: false
+remote_control:
+  enabled: true
+  bind_addr: 0.0.0.0

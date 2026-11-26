@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright (C) 2021-2026 Software Radio Systems Limited
+# SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
+# SPDX-License-Identifier: BSD-3-Clause-Open-MPI
+
+# A DU on an Open Fronthaul RU: base-cell options at the top of ru_ofh (handed down to the cell), uncompressed
+# PRACH, and an F1 retry flag (no model: residual).
+ru_ofh:
+  t1a_max_cp_dl: 470
+  t1a_min_cp_dl: 258
+  ta4_max: 500
+  ta4_min: 25
+  compr_method_ul: bfp
+  compr_bitwidth_ul: 9
+  compr_method_dl: bfp
+  compr_bitwidth_dl: 9
+  compr_method_prach: none
+  compr_bitwidth_prach: 16
+  iq_scaling: 1.0
+  cells:
+    - network_interface: "0000:01:00.1"
+      ru_mac_addr: 70:b3:d5:e1:5b:06
+      du_mac_addr: 00:11:22:33:00:77
+      vlan_tag_cp: 6
+      vlan_tag_up: 6
+      prach_port_id: [4, 5]
+      dl_port_id: [0, 1, 2, 3]
+      ul_port_id: [0, 1]
+cell_cfg:
+  pci: 1
+  dl_arfcn: 650000
+  band: 78
+  channel_bandwidth_MHz: 100
+  common_scs: 30
+  plmn: "00101"
+  tac: 7
+gnb_du_id: 1
+f1ap:
+  addrs: [10.0.0.1]
+  bind_addrs: [10.0.0.3]
+  retry_connection: true
+f1u:
+  socket:
+    - bind_addr: 10.0.0.3

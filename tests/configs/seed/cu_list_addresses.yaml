@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright (C) 2021-2026 Software Radio Systems Limited
+# SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
+# SPDX-License-Identifier: BSD-3-Clause-Open-MPI
+
+# A CU with every address as a list, the F1AP/E1AP/XnAP timers, Xn gateways (no model: residual) and a CU-UP
+# without a core or an NG-U socket.
+cu_cp:
+  amf:
+    addrs: [10.0.0.2]
+    bind_addrs: [10.0.0.1]
+    supported_tracking_areas:
+      - tac: 7
+        plmn_list:
+          - plmn: "00101"
+            tai_slice_support_list:
+              - sst: 1
+  f1ap:
+    bind_addrs: [10.0.0.1]
+    procedure_timeout: 2000
+  xnap:
+    procedure_timeout: 5000
+    reconnect_timer: 10000
+    no_connection_init: false
+    gateways:
+      - bind_addrs: [10.0.0.9]
+        connections:
+          - peer_addrs: [10.0.0.20]
+  security:
+    integrity: required
+    confidentiality: required
+cu_up:
+  plmn_list: ["00101"]
+  ngu:
+    no_core: true

@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (C) 2021-2026 Software Radio Systems Limited
+# SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
+# SPDX-License-Identifier: BSD-3-Clause-Open-MPI
+
+# A gNB in test mode with no cu_cp section at all: no AMF, every identity key left to the gNB.
+ru_dummy: {}
+cell_cfg:
+  pci: 1
+  dl_arfcn: 632628
+  band: 78
+  channel_bandwidth_MHz: 20
+  common_scs: 30
+  plmn: "00101"
+  tac: 7
+test_mode:
+  test_ue:
+    rnti: 68
+    nof_ues: 1
+    cqi: 15
+    ri: 1
+metrics:
+  autostart_stdout_metrics: true
