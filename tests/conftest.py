@@ -420,6 +420,7 @@ def run_smo_closed_loop(
         runtime: bool,
         check_applied: Callable[[dict], bool],
         pm_filter: list[str],
+        ws_check: Callable[[dict], bool] | None = None,
     ):
         session = requests.Session()
         if not runtime:
@@ -442,6 +443,9 @@ def run_smo_closed_loop(
 
             if runtime:
                 wait_for(lambda: check_applied(load_config()), timeout=90)
+                if ws_check is not None:
+                    # the change reached the gNB as a remote command
+                    wait_for(lambda: any(ws_check(e) for e in read_ws_events()), timeout=90)
                 health_resp = session.get(f"{o1_adapter_base_url}/config-healthy", timeout=5)
                 assert health_resp.status_code == 200, health_resp.text
             else:

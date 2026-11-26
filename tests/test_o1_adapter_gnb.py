@@ -350,25 +350,29 @@ _NRCELLCU1_RELATIONS = _NRCELLCU1.format(
 )
 
 
+def _ws_commands(read_ws_events, cmd):
+    return [event for event in read_ws_events() if event.get("cmd") == cmd]
+
+
 @mark.timeout(300)
-def test_added_non_runtime_node_triggers_restart_request(netconf_manager, load_config, o1_adapter_base_url, wait_for):
-    logger.info("Adding a node that isn't runtime-updatable must still request a restart.")
+def test_neighbour_relation_changes_are_applied_live(
+    netconf_manager, load_config, o1_adapter_base_url, read_ws_events, wait_for
+):
+    logger.info("Removing and adding NRCellRelations must reach the gNB as mobility commands, without a restart.")
     session = requests.Session()
 
     def _ncells():
-        # nrcellcu1 is NCI 0x1000; it drops out of the mobility cells once it has no ncells.
+        # nrcellcu1 is NCI 0x1000.
         cells = load_config()["cu_cp"]["mobility"]["cells"]
         return next((len(c.get("ncells") or []) for c in cells if c["nr_cell_id"] == 0x1000), 0)
 
-    def _restart_requested_and_cleared(ncells):
-        wait_for(lambda: session.get(f"{o1_adapter_base_url}/config-healthy", timeout=5).status_code == 400, timeout=90)
-        session.post(f"{o1_adapter_base_url}/restarted", timeout=5)
-        # The adapter renders the new config only after the gNB is back: wait for it, or the next
-        # change lands mid-restart.
-        wait_for(lambda: _ncells() == ncells, timeout=90)
-        wait_for(lambda: session.get(f"{o1_adapter_base_url}/config-healthy", timeout=5).status_code == 200, timeout=60)
+    def _neighbour_commands(cmd):
+        return {event["neighbor_nci"] for event in _ws_commands(read_ws_events, cmd) if event.get("nci") == 0x1000}
 
-    # Drop every NRCellRelation of nrcellcu1, so that adding them back adds the whole node to the cell.
+    quits = len(_ws_commands(read_ws_events, "quit"))
+    removals, additions = len(_ws_commands(read_ws_events, "mobility_neighbor_remove")), len(
+        _ws_commands(read_ws_events, "mobility_neighbor_add")
+    )
     removal = "".join(
         f'<NRCellRelation xmlns="{_NRCELLRELATION_NS}" xmlns:nc="{_NC_NS}" nc:operation="delete"><id>{rel}</id>'
         "</NRCellRelation>"
@@ -376,10 +380,104 @@ def test_added_non_runtime_node_triggers_restart_request(netconf_manager, load_c
     )
     _edit_running(netconf_manager, _NRCELLCU1.format(removal))
     try:
-        _restart_requested_and_cleared(0)
+        wait_for(lambda: len(_ws_commands(read_ws_events, "mobility_neighbor_remove")) >= removals + 2, timeout=90)
+        assert _neighbour_commands("mobility_neighbor_remove") >= {0x1001, 0x1002}
+        wait_for(lambda: _ncells() == 0, timeout=90)
     finally:
         _edit_running(netconf_manager, _NRCELLCU1_RELATIONS)
-    _restart_requested_and_cleared(2)
+    wait_for(lambda: len(_ws_commands(read_ws_events, "mobility_neighbor_add")) >= additions + 2, timeout=90)
+    wait_for(lambda: _ncells() == 2, timeout=90)
+    assert len(_ws_commands(read_ws_events, "quit")) == quits, "a neighbour change must not restart the gNB"
+    assert session.get(f"{o1_adapter_base_url}/config-healthy", timeout=5).status_code == 200
+
+
+_CUCP_XNAP = """
+<ManagedElement xmlns="urn:3gpp:sa5:_3gpp-common-managed-element">
+  <id>ran1</id>
+  <GNBCUCPFunction xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-gnbcucpfunction">
+    <id>cucp1</id>
+    <ocudu_gnbcucpfunction_extensions xmlns="urn:ocudu-gnbcucpfunction-extension:1.0">
+      <xnap{}>
+        <procedure_timeout>6000</procedure_timeout>
+      </xnap>
+    </ocudu_gnbcucpfunction_extensions>
+  </GNBCUCPFunction>
+</ManagedElement>
+"""
+
+
+@mark.timeout(300)
+def test_added_non_runtime_node_triggers_restart_request(
+    netconf_manager, load_config, o1_adapter_base_url, read_ws_events, wait_for
+):
+    logger.info("Adding a node that isn't runtime-updatable must restart the gNB, and the restart then completes.")
+    session = requests.Session()
+
+    def _restarted(quits, has_xnap):
+        # quit goes out, the mock gNB exits and comes back, and its new session completes the restart
+        wait_for(lambda: len(_ws_commands(read_ws_events, "quit")) > quits, timeout=90)
+        wait_for(lambda: ("xnap" in (load_config().get("cu_cp") or {})) == has_xnap, timeout=90)
+        wait_for(lambda: session.get(f"{o1_adapter_base_url}/config-healthy", timeout=5).status_code == 200, timeout=90)
+
+    quits = len(_ws_commands(read_ws_events, "quit"))
+    _edit_running(netconf_manager, _CUCP_XNAP.format(""))
+    try:
+        _restarted(quits, True)
+    finally:
+        quits = len(_ws_commands(read_ws_events, "quit"))
+        _edit_running(netconf_manager, _CUCP_XNAP.format(f' xmlns:nc="{_NC_NS}" nc:operation="delete"'))
+    _restarted(quits, False)
+
+
+_NRCELLDU1_SIB2 = """
+<ManagedElement xmlns="urn:3gpp:sa5:_3gpp-common-managed-element">
+  <id>ran1</id>
+  <GNBDUFunction xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-gnbdufunction">
+    <id>du1</id>
+    <NRCellDU xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-nrcelldu">
+      <id>nrcelldu1</id>
+      <attributes>
+        <ocudu_nrcelldu_extensions xmlns="urn:ocudu-nrcelldu-extension:1.0">
+          <ocudu_nrcelldu_sib_extensions>
+            <sib2{}>
+              <q_hyst>4</q_hyst>
+              <q_rx_lev_min>-70</q_rx_lev_min>
+            </sib2>
+          </ocudu_nrcelldu_sib_extensions>
+        </ocudu_nrcelldu_extensions>
+      </attributes>
+    </NRCellDU>
+  </GNBDUFunction>
+</ManagedElement>
+"""
+
+
+@mark.timeout(300)
+def test_sib2_change_is_applied_live(netconf_manager, load_config, o1_adapter_base_url, read_ws_events, wait_for):
+    logger.info("A SIB2 change must reach the gNB as sib_update, without a restart.")
+    session = requests.Session()
+
+    def _sib2():
+        return ((load_config()["cells"][0].get("sib") or {}).get("sib2")) or {}
+
+    quits = len(_ws_commands(read_ws_events, "quit"))
+    updates = len(_ws_commands(read_ws_events, "sib_update"))
+    _edit_running(netconf_manager, _NRCELLDU1_SIB2.format(""))
+    try:
+        wait_for(lambda: len(_ws_commands(read_ws_events, "sib_update")) > updates, timeout=90)
+        cell = _ws_commands(read_ws_events, "sib_update")[-1]["cells"][0]
+        assert cell["sib"]["type"] == "sib2"
+        # sib_update takes q_rx_lev_min in the 2 dB steps of the broadcast field
+        assert cell["sib"]["content"]["q_hyst_db"] == 4
+        assert cell["sib"]["content"]["q_rx_lev_min"] == -35
+        wait_for(lambda: _sib2().get("q_hyst") == 4, timeout=90)
+    finally:
+        updates = len(_ws_commands(read_ws_events, "sib_update"))
+        _edit_running(netconf_manager, _NRCELLDU1_SIB2.format(f' xmlns:nc="{_NC_NS}" nc:operation="delete"'))
+    wait_for(lambda: len(_ws_commands(read_ws_events, "sib_update")) > updates, timeout=90)
+    wait_for(lambda: not _sib2(), timeout=90)
+    assert len(_ws_commands(read_ws_events, "quit")) == quits, "a SIB2 change must not restart the gNB"
+    assert session.get(f"{o1_adapter_base_url}/config-healthy", timeout=5).status_code == 200
 
 
 @mark.timeout(240)
@@ -473,13 +571,24 @@ def _report_config_value(cfg: dict, report_cfg_id: int, leaf: str):
 
 
 @getattr(mark, "MVP-FUNC-SMO-17-1-a")
+
+def _report_config_set(event, report_cfg_id, key, value):
+    """A mobility_report_config_set for one report config carrying the expected value."""
+    return (
+        event.get("cmd") == "mobility_report_config_set"
+        and event.get("report_cfg_id") == report_cfg_id
+        and event.get(key) == value
+    )
+
+
 @mark.timeout(240)
 def test_smo_closed_loop_changes_ho_threshold(run_smo_closed_loop):
-    logger.info("SMO closed-loop sets meas_trigger_quantity_threshold_db to -20 on report_configs[report_cfg_id=3]. Non-runtime parameter — adapter requests a full restart.")
+    logger.info("SMO closed-loop sets meas_trigger_quantity_threshold_db to -20 on report_configs[report_cfg_id=3]. Mobility: adapter applies it with mobility_report_config_set, without restart.")
     run_smo_closed_loop(
         payload_file="set_ho_threshold.xml",
-        runtime=False,
+        runtime=True,
         check_applied=lambda c: _report_config_value(c, 3, "meas_trigger_quantity_threshold_db") == -20,
+        ws_check=lambda e: _report_config_set(e, 3, "meas_trigger_quantity_threshold_db", -20),
         pm_filter=["DLLat_gNB-DU"],
     )
 
@@ -499,11 +608,12 @@ def test_smo_closed_loop_changes_pci(run_smo_closed_loop):
 @getattr(mark, "MVP-FUNC-SMO-17-1-c")
 @mark.timeout(240)
 def test_smo_closed_loop_changes_ho_hysteresis(run_smo_closed_loop):
-    logger.info("SMO closed-loop sets hysteresis_db to 5 on report_configs[report_cfg_id=2]. Non-runtime parameter — adapter requests a full restart.")
+    logger.info("SMO closed-loop sets hysteresis_db to 5 on report_configs[report_cfg_id=2]. Mobility: adapter applies it with mobility_report_config_set, without restart.")
     run_smo_closed_loop(
         payload_file="set_hysteresis.xml",
-        runtime=False,
+        runtime=True,
         check_applied=lambda c: _report_config_value(c, 2, "hysteresis_db") == 5,
+        ws_check=lambda e: _report_config_set(e, 2, "hysteresis_db", 5),
         pm_filter=["DLRelPSR_Uu", "ULRelPSR_Uu"],
     )
 
@@ -511,11 +621,12 @@ def test_smo_closed_loop_changes_ho_hysteresis(run_smo_closed_loop):
 @getattr(mark, "MVP-FUNC-SMO-17-1-d")
 @mark.timeout(240)
 def test_smo_closed_loop_changes_time_to_trigger(run_smo_closed_loop):
-    logger.info("SMO closed-loop sets time_to_trigger_ms to 256 on report_configs[report_cfg_id=2]. Non-runtime parameter — adapter requests a full restart.")
+    logger.info("SMO closed-loop sets time_to_trigger_ms to 256 on report_configs[report_cfg_id=2]. Mobility: adapter applies it with mobility_report_config_set, without restart.")
     run_smo_closed_loop(
         payload_file="set_time_to_trigger.xml",
-        runtime=False,
+        runtime=True,
         check_applied=lambda c: _report_config_value(c, 2, "time_to_trigger_ms") == 256,
+        ws_check=lambda e: _report_config_set(e, 2, "time_to_trigger_ms", 256),
         pm_filter=["cells.cell_metrics.average_latency"],
     )
 
