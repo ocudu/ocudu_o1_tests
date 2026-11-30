@@ -363,10 +363,13 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
       <ocudu_gnbcucpfunction_extensions xmlns="urn:ocudu-gnbcucpfunction-extension:1.0">
         <ocudu_metrics_extensions>
+          <enable_json>false</enable_json>
+          <enable_log>true</enable_log>
           <periodicity>
             <cu_cp_report_period>1000</cu_cp_report_period>
           </periodicity>
           <layers>
+            <enable_pdcp>false</enable_pdcp>
             <enable_rrc>false</enable_rrc>
             <enable_ngap>false</enable_ngap>
           </layers>
@@ -438,7 +441,6 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
           <cu_up_report_period>1000</cu_up_report_period>
         </periodicity>
         <layers>
-          <enable_pdcp>false</enable_pdcp>
           <enable_e1ap>false</enable_e1ap>
         </layers>
       </ocudu_metrics_extensions>
@@ -858,8 +860,6 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
       <ocudu_metrics_extensions>
         <autostart_stdout_metrics>true</autostart_stdout_metrics>
-        <enable_json>false</enable_json>
-        <enable_log>true</enable_log>
         <periodicity>
           <du_report_period>1000</du_report_period>
         </periodicity>
