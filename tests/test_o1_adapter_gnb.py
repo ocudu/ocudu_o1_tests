@@ -570,8 +570,6 @@ def _report_config_value(cfg: dict, report_cfg_id: int, leaf: str):
     return None
 
 
-@getattr(mark, "MVP-FUNC-SMO-17-1-a")
-
 def _report_config_set(event, report_cfg_id, key, value):
     """A mobility_report_config_set for one report config carrying the expected value."""
     return (
@@ -581,6 +579,7 @@ def _report_config_set(event, report_cfg_id, key, value):
     )
 
 
+@getattr(mark, "MVP-FUNC-SMO-17-1-a")
 @mark.timeout(240)
 def test_smo_closed_loop_changes_ho_threshold(run_smo_closed_loop):
     logger.info("SMO closed-loop sets meas_trigger_quantity_threshold_db to -20 on report_configs[report_cfg_id=3]. Mobility: adapter applies it with mobility_report_config_set, without restart.")
