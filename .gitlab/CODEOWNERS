@@ -10,7 +10,7 @@
 /.gitlab-ci.yml
 /.gitlab/
 
-[General][1] @niklas-srs @andrepuschmann @asaezper
+[General][1] @niklas-srs @andrepuschmann @asaezper @ninjab3s
 *
 # Submodule pointers are pushed by CI, which code owner rules would block.
 !/ocudu_elements/
