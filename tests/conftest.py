@@ -427,6 +427,12 @@ def run_smo_closed_loop(
             ws_event_log_path.unlink(missing_ok=True)
 
         pm_target = ("GNBCUCPFunction", "cucp1")
+
+        def _ws_matches() -> int:
+            return sum(1 for e in read_ws_events() if ws_check(e))
+
+        # Events already in the log come from earlier tests.
+        ws_before = _ws_matches() if ws_check is not None else 0
         try:
             # Stop PM streaming while swapping in this test's metric filter.
             set_pm_admin_state(netconf_manager, *pm_target, "LOCKED")
@@ -445,7 +451,7 @@ def run_smo_closed_loop(
                 wait_for(lambda: check_applied(load_config()), timeout=90)
                 if ws_check is not None:
                     # the change reached the gNB as a remote command
-                    wait_for(lambda: any(ws_check(e) for e in read_ws_events()), timeout=90)
+                    wait_for(lambda: _ws_matches() > ws_before, timeout=90)
                 health_resp = session.get(f"{o1_adapter_base_url}/config-healthy", timeout=5)
                 assert health_resp.status_code == 200, health_resp.text
             else:
