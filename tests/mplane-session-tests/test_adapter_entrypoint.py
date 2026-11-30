@@ -40,6 +40,7 @@ def test_ru_ready_follows_the_session_and_the_cycle(ru_routes):
         "session": "CONNECTING",
         "provisioning": {"phase": "NOT_PROVISIONED", "sync_state": None, "carriers": {}, "updated_at": None},
         "ready": False,
+        "ru_info": None,
     }
 
     app_state.session_state["ru_mplane_state"] = "SUPERVISED"
