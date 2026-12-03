@@ -857,7 +857,7 @@ def test_energy_saving_switches_cell_off_and_on(
 @mark.parametrize(
     ("function", "body", "reason"),
     [
-        ("cucp", "<addrs>127.0.0.2</addrs>", "multi-homing"),
+        ("cucp", "<addrs>127.0.0.1</addrs><addrs>127.0.0.2</addrs>", "multi-homing"),
         ("cucp", "<bind_addrs>127.0.0.1</bind_addrs><bind_addrs>127.0.0.2</bind_addrs>", "multi-homing"),
         ("du", "<addrs>127.0.0.2</addrs>", "When condition"),
         ("cuup", "<port>30000</port>", "When condition"),

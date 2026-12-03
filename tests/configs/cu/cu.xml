@@ -87,6 +87,11 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
       </attributes>
     </EP_F1C>
     <ocudu_gnbcucpfunction_extensions xmlns="urn:ocudu-gnbcucpfunction-extension:1.0">
+      <ocudu_e2_extensions>
+        <enable_cu_cp_e2>false</enable_cu_cp_e2>
+        <addrs>127.0.0.1</addrs>
+        <port>36421</port>
+      </ocudu_e2_extensions>
       <ocudu_log_extensions>
         <filename>/tmp/cu.log</filename>
         <all_level>warning</all_level>
@@ -123,5 +128,10 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
         </localAddress>
       </attributes>
     </EP_F1U>
+    <ocudu_gnbcuupfunction_extensions xmlns="urn:ocudu-gnbcuupfunction-extension:1.0">
+      <ocudu_e2_extensions>
+        <enable_cu_up_e2>false</enable_cu_up_e2>
+      </ocudu_e2_extensions>
+    </ocudu_gnbcuupfunction_extensions>
   </GNBCUUPFunction>
 </ManagedElement>

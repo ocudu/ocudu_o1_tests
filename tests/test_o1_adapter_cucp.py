@@ -46,10 +46,12 @@ def test_e2_multihoming_rendered(edit_e2, load_config, o1_adapter_base_url, wait
     logger.info("A standalone CU-CP accepts several E2 addrs/bind_addrs and renders them as lists.")
     session = requests.Session()
     try:
-        # bind_addrs repeats 127.0.0.1 because the bundled config leaves it at its default.
+        # Both lists repeat 127.0.0.1: a config may leave them at their default, and merging a
+        # single entry would replace that default instead of adding to it.
         edit_e2(
             "cucp",
-            "<addrs>127.0.0.2</addrs><bind_addrs>127.0.0.1</bind_addrs><bind_addrs>127.0.0.2</bind_addrs>",
+            "<addrs>127.0.0.1</addrs><addrs>127.0.0.2</addrs>"
+            "<bind_addrs>127.0.0.1</bind_addrs><bind_addrs>127.0.0.2</bind_addrs>",
         )
         wait_for(
             lambda: load_config()["e2"]["addrs"] == ["127.0.0.1", "127.0.0.2"]
