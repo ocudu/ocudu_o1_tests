@@ -380,7 +380,13 @@ class _MuteActivationManager:
 
     server_capabilities = ()
 
-    def edit_config(self, config=None, format=None, target=None, default_operation=None):  # noqa: A002
+    def lock(self, target=None):
+        pass
+
+    def unlock(self, target=None):
+        pass
+
+    def edit_config(self, **_kwargs):
         from ncclient.operations.errors import TimeoutExpiredError
 
         raise TimeoutExpiredError("no reply within the RPC timeout")

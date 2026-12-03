@@ -361,7 +361,13 @@ def test_interface_l2_mtu_is_per_deployment(o1_adapter_src):
 
     sent = []
     client = RuConfig(
-        SimpleNamespace(edit_config=lambda **kwargs: sent.append(kwargs), server_capabilities=()), "running"
+        SimpleNamespace(
+            lock=lambda **_: None,
+            unlock=lambda **_: None,
+            edit_config=lambda **kwargs: sent.append(kwargs),
+            server_capabilities=(),
+        ),
+        "running",
     )
     client.set_ietf_interfaces({"ru_mac_addr": "aa:bb:cc:dd:ee:01", "vlan": 31})
     client.set_ietf_interfaces({"ru_mac_addr": "aa:bb:cc:dd:ee:01", "vlan": 31, "l2_mtu": 9000})
