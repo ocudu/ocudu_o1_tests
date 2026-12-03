@@ -27,13 +27,13 @@ RU_DETAILS = {
 }
 
 
-def _capture(o1_adapter_src, monkeypatch):
+def _capture(o1_adapter_src, monkeypatch, **kwargs):
     """A VesMessages whose post is replaced by a JSON capture; templates resolve from the adapter root."""
     from ves import VesMessages
 
     monkeypatch.chdir(Path(o1_adapter_src).parent)
     sent = []
-    ves = VesMessages("http", logging=logging)
+    ves = VesMessages("http", logging=logging, **kwargs)
     ves._send_ves_message = lambda msg: sent.append(json.loads(msg))  # pylint: disable=protected-access
     return ves, sent
 
@@ -65,6 +65,7 @@ def _data(sent):
 def test_ru_fault_event_maps_the_fault_leaves(o1_adapter_src, monkeypatch):
     """An O-RU fault arrives with its leaves in the notification's own fields."""
     ves, sent = _capture(o1_adapter_src, monkeypatch)
+    ves.set_managed_element_id("me1")
     ves.send_alarm_event(_event(o1_adapter_src))
     data = _data(sent)
     assert data["alarmId"] == "4017" and data["alarmType"] == "EQUIPMENT_ALARM"
@@ -76,7 +77,39 @@ def test_ru_fault_event_maps_the_fault_leaves(o1_adapter_src, monkeypatch):
     assert "proposedRepairActions" not in data, "o-ran-fm has no repair-action leaf: no canned text for O-RU faults"
     assert data["trendIndication"] == "NO_CHANGE"
     header = sent[-1]["event"]["commonEventHeader"]
-    assert header["sourceName"] == "ocududu", "the O-RU stays a component of the DU's managed element"
+    assert header["sourceName"] == "me1", "the O-RU stays a component of the DU's managed element"
+
+
+@mark.timeout(60)
+def test_events_are_named_after_the_managed_element(o1_adapter_src, monkeypatch):
+    """Without --source_name the registration waits for the ManagedElement id, and the
+    registration and alarms carry it, so the SMO files them under one node."""
+    ves, sent = _capture(o1_adapter_src, monkeypatch)
+    ves.send_pnf_registration("netconf", "secret")
+    assert not sent, "the registration waits for the first config read"
+    ves.set_managed_element_id("me1")
+    ves.set_managed_element_id("me1")
+    assert len(sent) == 1 and sent[0]["event"]["commonEventHeader"]["sourceName"] == "me1"
+    ves.send_alarm_event(_event(o1_adapter_src))
+    header = sent[-1]["event"]["commonEventHeader"]
+    assert header["sourceName"] == "me1" and header["reportingEntityName"] == "ManagedElement=me1"
+    assert header["eventId"].startswith("ManagedElement=me1_notifyNewAlarm_")
+    assert _data(sent)["systemDN"] == "ManagedElement=me1"
+    ves.set_managed_element_id("me2")
+    assert sent[-1]["event"]["commonEventHeader"]["sourceName"] == "me2", "a renamed node registers again"
+
+
+@mark.timeout(60)
+def test_source_name_pins_the_event_name(o1_adapter_src, monkeypatch):
+    """--source_name registers at once and keeps its name; the alarm DN still follows the ManagedElement."""
+    ves, sent = _capture(o1_adapter_src, monkeypatch, source_name="du1")
+    ves.send_pnf_registration("netconf", "secret")
+    assert len(sent) == 1 and sent[0]["event"]["commonEventHeader"]["sourceName"] == "du1"
+    ves.set_managed_element_id("ran1")
+    assert len(sent) == 1, "a pinned name does not register again"
+    ves.send_alarm_event(_event(o1_adapter_src))
+    assert sent[-1]["event"]["commonEventHeader"]["sourceName"] == "du1"
+    assert _data(sent)["systemDN"] == "ManagedElement=ran1"
 
 
 @mark.timeout(60)
