@@ -1186,6 +1186,29 @@ def test_rejected_feeds_keep_the_handler_running(o1_adapter_src):
     assert session.stats["connect_cycles"] == 1, "a rejected feed is alive-but-rejected, not a recycle"
 
 
+@mark.timeout(60)
+def test_handler_returning_a_wait_runs_again_in_the_same_cycle(o1_adapter_src):
+    """A cycle handler that returns a number of seconds (the provisioner while
+    another client holds the O-RU datastore locked) runs again after that wait,
+    within the same connect cycle; a handler that returns None runs once."""
+    alarms = _RecorderAlarms()
+    session, _ = _make_session(o1_adapter_src, alarms, _pair_factory([_FakeSession(), _FakeSession()]))
+    runs, once = [], []
+
+    def locked_twice(ru_config):  # noqa: ARG001
+        runs.append(time.monotonic())
+        return 0.3 if len(runs) < 3 else None
+
+    session.register_cycle_handler(locked_twice)
+    session.register_cycle_handler(lambda ru_config: once.append(True))
+
+    asyncio.run(_drive(session, lambda s: len(runs) >= 3))
+
+    assert session.stats["connect_cycles"] == 1, "the retry stays in the cycle, it does not reconnect"
+    assert once == [True], "only the handler that asked runs again"
+    assert all(later - earlier >= 0.3 for earlier, later in zip(runs, runs[1:]))
+
+
 class _AnsweringThenDead(_FakeSession):
     """Notification session double whose O-RU stops answering after N RPCs."""
 

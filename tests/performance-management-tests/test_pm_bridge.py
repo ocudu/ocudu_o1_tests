@@ -553,6 +553,33 @@ def test_configure_failure_semantics(o1_adapter_src, caplog):
         bridge.configure(dead)
 
 
+@mark.timeout(60)
+def test_configure_asks_to_run_again_while_the_datastore_is_locked(o1_adapter_src):
+    """A measurement edit another client's lock blocks is retried in the same
+    cycle: on_cycle returns the wait for the session (M-plane clause 9.1.5)."""
+    from ncclient.operations.rpc import RPCError
+    from ncclient.xml_ import to_ele
+    from ru_pm_bridge import RuPmBridge
+    from xml_utils import LOCK_DENIED_RETRY_S
+
+    def lock_denied(config=None):  # noqa: ARG001
+        raise RPCError(
+            to_ele(
+                '<rpc-error xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><error-type>protocol</error-type>'
+                "<error-tag>lock-denied</error-tag><error-severity>error</error-severity></rpc-error>"
+            )
+        )
+
+    locked = SimpleNamespace(
+        get_perf_measurement_config=lambda operational=False: {},
+        get_module_capabilities_map=lambda strict=False: {"o-ran-performance-management": {}},
+        configure_perf_measurement=lock_denied,
+    )
+    bridge, _ = _pm_setup(o1_adapter_src)
+    assert RuPmBridge(bridge.pm_metrics, configure=True).on_cycle(locked) == LOCK_DENIED_RETRY_S
+    assert RuPmBridge(bridge.pm_metrics, configure=False).on_cycle(locked) is None
+
+
 CAPABILITIES = {
     "performance-measurement-objects": {
         "measurement-capabilitites": {

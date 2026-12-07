@@ -1056,6 +1056,35 @@ def test_provision_records_every_inactive_outcome(o1_adapter_src):
 
 
 @mark.timeout(60)
+def test_provision_asks_to_run_again_while_the_datastore_is_locked(o1_adapter_src, caplog):
+    """A lock another client still holds after edit_config's attempts is not a
+    rejection: the phase is LOCK_DENIED and provision returns the wait after
+    which the session runs it again in the same cycle (M-plane clause 9.1.5).
+    A rejection returns None, so it waits for the next connect cycle."""
+    from ncclient.operations.rpc import RPCError
+    from ncclient.xml_ import to_ele
+    from ru_provisioner import PHASE_LOCK_DENIED, PHASE_REJECTED, RuProvisioner
+    from xml_utils import LOCK_DENIED_RETRY_S
+
+    lock_denied = RPCError(
+        to_ele(
+            '<rpc-error xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><error-type>protocol</error-type>'
+            "<error-tag>lock-denied</error-tag><error-severity>error</error-severity></rpc-error>"
+        )
+    )
+    cases = [(lock_denied, PHASE_LOCK_DENIED, LOCK_DENIED_RETRY_S), (_StubRpcError(), PHASE_REJECTED, None)]
+    for error, phase, retry_s in cases:
+        app_state = _app_state(o1_adapter_src)
+        ru_config = _RecordingRuConfig(sync_states=["LOCKED"])
+        ru_config.set_full_config = _raise(error)
+        provisioner = RuProvisioner(SYNTHETIC_LAYOUT, sync_timeout_s=7, sync_poll_s=0.01, app_state=app_state)
+        with caplog.at_level(logging.WARNING):
+            returned = provisioner.provision(ru_config)
+        assert (app_state.ru_provision["phase"], returned) == (phase, retry_s)
+    assert "provisioning again in 30 s" in caplog.text
+
+
+@mark.timeout(60)
 def test_transport_failure_leaves_the_cycle_provisioning(o1_adapter_src):
     """A dead session recycles; until the next cycle provisions, the outcome
     stays PROVISIONING, never a stale ACTIVE."""
