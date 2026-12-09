@@ -298,9 +298,9 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
       <ocudu_gnbcucpfunction_extensions xmlns="urn:ocudu-gnbcucpfunction-extension:1.0">
         <ocudu_e2_extensions>
-          <enable_cu_cp_e2>false</enable_cu_cp_e2>
-          <addrs>127.0.0.1</addrs>
-          <port>36421</port>
+          <enable_cu_cp_e2>true</enable_cu_cp_e2>
+          <addrs>10.10.0.1</addrs>
+          <port>36500</port>
           <bind_addrs>127.0.0.1</bind_addrs>
           <e2sm_kpm_enabled>true</e2sm_kpm_enabled>
         </ocudu_e2_extensions>
@@ -379,7 +379,7 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
     <ocudu_gnbcuupfunction_extensions xmlns="urn:ocudu-gnbcuupfunction-extension:1.0">
       <ocudu_e2_extensions>
-        <enable_cu_up_e2>false</enable_cu_up_e2>
+        <enable_cu_up_e2>true</enable_cu_up_e2>
       </ocudu_e2_extensions>
       <ocudu_metrics_extensions>
         <periodicity>
@@ -771,7 +771,7 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
     <ocudu_gnbdufunction_extensions xmlns="urn:ocudu-gnbdufunction-extension:1.0">
       <warn_on_drop>false</warn_on_drop>
       <ocudu_e2_extensions>
-        <enable_du_e2>false</enable_du_e2>
+        <enable_du_e2>true</enable_du_e2>
       </ocudu_e2_extensions>
       <ocudu_ru_sdr_extensions>
         <device_driver>uhd</device_driver>

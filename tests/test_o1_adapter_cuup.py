@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
 import logging
+import os
 from pathlib import Path
 from pytest import mark
 
@@ -18,6 +19,15 @@ def test_initial_configuration_written(config_path: Path, load_config):
     assert "ngu" in config["cu_up"], "ngu section missing under cu_up"
     assert "f1u" in config["cu_up"], "f1u section missing under cu_up"
     assert {"enable_cu_up_e2", "addrs", "port"} <= set(config["e2"]), "e2 section incomplete"
+    if os.getenv("CURRENT_CONFIG_NAME") == "cuup_config_1":
+        # The fixture sets non-default values, so a dropped or rewritten leaf fails here.
+        assert config["e2"] == {
+            "enable_cu_up_e2": True,
+            "addrs": ["10.10.0.1"],
+            "port": 36500,
+            "bind_addrs": ["127.0.0.1"],
+            "e2sm_kpm_enabled": True,
+        }
 
 
 @mark.timeout(240)

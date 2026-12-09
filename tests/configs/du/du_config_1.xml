@@ -408,9 +408,9 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
     <ocudu_gnbdufunction_extensions xmlns="urn:ocudu-gnbdufunction-extension:1.0">
       <warn_on_drop>false</warn_on_drop>
       <ocudu_e2_extensions>
-        <enable_du_e2>false</enable_du_e2>
-        <addrs>127.0.0.1</addrs>
-        <port>36421</port>
+        <enable_du_e2>true</enable_du_e2>
+        <addrs>10.10.0.1</addrs>
+        <port>36500</port>
         <bind_addrs>127.0.0.1</bind_addrs>
         <e2sm_kpm_enabled>true</e2sm_kpm_enabled>
       </ocudu_e2_extensions>

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
 import logging
+import os
 from pathlib import Path
 from pytest import mark
 
@@ -20,6 +21,15 @@ def test_initial_configuration_written(config_path: Path, load_config):
     assert "e1ap" in config["cu_cp"], "e1ap section missing under cu_cp"
     assert "f1ap" in config["cu_cp"], "f1ap section missing under cu_cp"
     assert {"enable_cu_cp_e2", "addrs", "port"} <= set(config["e2"]), "e2 section incomplete"
+    if os.getenv("CURRENT_CONFIG_NAME") == "cucp_config_1":
+        # The fixture sets non-default values, so a dropped or rewritten leaf fails here.
+        assert config["e2"] == {
+            "enable_cu_cp_e2": True,
+            "addrs": ["10.10.0.1"],
+            "port": 36500,
+            "bind_addrs": ["127.0.0.1"],
+            "e2sm_kpm_enabled": True,
+        }
 
 @getattr(mark, "MVP-ARCH-INTF-8")
 @mark.timeout(240)
@@ -45,26 +55,37 @@ def test_netconf_over_tls_rfc_7589(tls_netconf_manager):
 def test_e2_multihoming_rendered(edit_e2, load_config, o1_adapter_base_url, wait_for):
     logger.info("A standalone CU-CP accepts several E2 addrs/bind_addrs and renders them as lists.")
     session = requests.Session()
+    before = load_config()["e2"]
+    # A list left at its YANG default is not rendered. Send the default too, because merging a
+    # single entry would replace the default instead of adding to it.
+    addrs = before.get("addrs", ["127.0.0.1"]) + ["127.0.0.2"]
+    bind_addrs = before.get("bind_addrs", ["127.0.0.1"]) + ["127.0.0.2"]
     try:
-        # Both lists repeat 127.0.0.1: a config may leave them at their default, and merging a
-        # single entry would replace that default instead of adding to it.
         edit_e2(
             "cucp",
-            "<addrs>127.0.0.1</addrs><addrs>127.0.0.2</addrs>"
-            "<bind_addrs>127.0.0.1</bind_addrs><bind_addrs>127.0.0.2</bind_addrs>",
+            "".join(f"<addrs>{a}</addrs>" for a in addrs)
+            + "".join(f"<bind_addrs>{a}</bind_addrs>" for a in bind_addrs),
         )
         wait_for(
-            lambda: load_config()["e2"]["addrs"] == ["127.0.0.1", "127.0.0.2"]
-            and load_config()["e2"]["bind_addrs"] == ["127.0.0.1", "127.0.0.2"],
+            lambda: load_config()["e2"]["addrs"] == addrs and load_config()["e2"]["bind_addrs"] == bind_addrs,
             timeout=90,
         )
     finally:
+        # Remove only what the edit added, so a list that was at its default goes back to it.
         edit_e2(
             "cucp",
-            '<addrs nc:operation="remove">127.0.0.2</addrs>'
-            '<bind_addrs nc:operation="remove">127.0.0.2</bind_addrs>',
+            "".join(f'<addrs nc:operation="remove">{a}</addrs>' for a in addrs if a not in before.get("addrs", []))
+            + "".join(
+                f'<bind_addrs nc:operation="remove">{a}</bind_addrs>'
+                for a in bind_addrs
+                if a not in before.get("bind_addrs", [])
+            ),
         )
-        wait_for(lambda: load_config()["e2"]["addrs"] == ["127.0.0.1"], timeout=90)
+        wait_for(
+            lambda: load_config()["e2"].get("addrs") == before.get("addrs")
+            and load_config()["e2"].get("bind_addrs") == before.get("bind_addrs"),
+            timeout=90,
+        )
         session.post(f"{o1_adapter_base_url}/restarted", timeout=5)
         wait_for(
             lambda: session.get(f"{o1_adapter_base_url}/config-healthy", timeout=5).status_code == 200,
