@@ -131,3 +131,31 @@ def test_http_port_outside_the_tcp_range_is_refused(o1_adapter_src):
         )
         assert result.returncode == 2, (port, result.returncode, result.stderr[-400:])
         assert "--http_port must be 1..65535" in result.stderr
+
+
+@mark.timeout(60)
+def test_ru_registration_needs_a_source_name(o1_adapter_src):
+    """The ru profile reads no ManagedElement to name the PNF registration after,
+    so --registration needs --source_name there."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "o1_adapter.py",
+            "--profile",
+            "ru",
+            "--registration",
+            "--oam_ipv4_address",
+            "10.0.0.1",
+            "--ves_username",
+            "u",
+            "--ves_password",
+            "p",
+        ],
+        cwd=o1_adapter_src,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == 2, (result.returncode, result.stderr[-400:])
+    assert "--registration with --profile ru needs --source_name" in result.stderr

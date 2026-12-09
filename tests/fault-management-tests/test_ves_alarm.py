@@ -11,6 +11,7 @@ the specificProblem, their event-time as eventTime), the message as
 additionalText. The rendered JSON is captured in place of the HTTP post.
 """
 
+import asyncio
 import json
 import logging
 from datetime import datetime, timezone
@@ -65,7 +66,6 @@ def _data(sent):
 def test_ru_fault_event_maps_the_fault_leaves(o1_adapter_src, monkeypatch):
     """An O-RU fault arrives with its leaves in the notification's own fields."""
     ves, sent = _capture(o1_adapter_src, monkeypatch)
-    ves.set_managed_element_id("me1")
     ves.send_alarm_event(_event(o1_adapter_src))
     data = _data(sent)
     assert data["alarmId"] == "4017" and data["alarmType"] == "EQUIPMENT_ALARM"
@@ -77,7 +77,7 @@ def test_ru_fault_event_maps_the_fault_leaves(o1_adapter_src, monkeypatch):
     assert "proposedRepairActions" not in data, "o-ran-fm has no repair-action leaf: no canned text for O-RU faults"
     assert data["trendIndication"] == "NO_CHANGE"
     header = sent[-1]["event"]["commonEventHeader"]
-    assert header["sourceName"] == "me1", "the O-RU stays a component of the DU's managed element"
+    assert header["sourceName"] == "ocududu", "the O-RU stays a component of the DU's managed element"
 
 
 @mark.timeout(60)
@@ -110,6 +110,25 @@ def test_source_name_pins_the_event_name(o1_adapter_src, monkeypatch):
     ves.send_alarm_event(_event(o1_adapter_src))
     assert sent[-1]["event"]["commonEventHeader"]["sourceName"] == "du1"
     assert _data(sent)["systemDN"] == "ManagedElement=ran1"
+
+
+@mark.timeout(60)
+def test_a_config_read_names_the_events(o1_adapter_src, monkeypatch, tmp_path):
+    """A config read hands its ManagedElement id to the notifier, which sends the waiting registration under it."""
+    from config_manager import ConfigManager
+    from render_config import load_raw_config
+    from state import AppState
+
+    ves, sent = _capture(o1_adapter_src, monkeypatch)
+    ves.send_pnf_registration("netconf", "secret")
+    xml = (Path(__file__).parents[1] / "configs" / "du" / "du_config_1.xml").read_text(encoding="utf-8")
+    manager = ConfigManager(AppState(), None, None, str(tmp_path / "du.yaml"), "du.yaml", False, profile="du", ves=ves)
+
+    async def read():
+        manager.write_full_config(load_raw_config(xml))
+
+    asyncio.run(read())  # waits for the executor the registration runs in
+    assert len(sent) == 1 and sent[0]["event"]["commonEventHeader"]["sourceName"] == "ran1"
 
 
 @mark.timeout(60)
