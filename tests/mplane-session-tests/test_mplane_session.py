@@ -1209,6 +1209,65 @@ def test_handler_returning_a_wait_runs_again_in_the_same_cycle(o1_adapter_src):
     assert all(later - earlier >= 0.3 for earlier, later in zip(runs, runs[1:]))
 
 
+@mark.timeout(60)
+def test_session_feeds_the_watchdog_while_a_retried_handler_runs(o1_adapter_src):
+    """A retry is fed like a handler's first run: a reset every half interval
+    while it blocks past the supervision budget, then a reset of its own that
+    restarts the budget, so the long retry is no starvation."""
+    alarms = _RecorderAlarms()
+    command = _FakeSession()
+    notification = _FakeSession()
+    session, _ = _make_session(
+        o1_adapter_src,
+        alarms,
+        _pair_factory([command, notification]),
+        ru_supervision_interval=1.0,
+        ru_supervision_guard=0.5,
+    )
+    resets = []  # resets sent when each run started, and when the retry returned
+
+    def locked_once(ru_config):  # noqa: ARG001 - cycle handler signature
+        resets.append(len(notification.dispatched))
+        if len(resets) == 1:
+            return 0.1
+        time.sleep(2.2)  # outlasts interval + guard, feeds nothing itself
+        resets.append(len(notification.dispatched))
+        return None
+
+    session.register_cycle_handler(locked_once)
+
+    asyncio.run(_drive(session, lambda s: len(resets) == 3, timeout=20))
+
+    retry_started, retry_returned = resets[1:]
+    # the feeds at 0.5, 1.0, 1.5 and 2.0 s
+    assert retry_returned - retry_started >= 3, f"the session must feed while the retry blocks, saw {resets}"
+    assert not command.dispatched, "feeds never ride the command session"
+    assert session.stats["starvations"] == 0, "the reset after the retry restarts the budget"
+    assert not [e for e in alarms.events if e[1] == 1004]
+
+
+@mark.timeout(60)
+def test_pending_retry_ends_with_its_cycle(o1_adapter_src):
+    """A retry still waiting when the session drops goes with the cycle: the
+    next cycle runs the handler once, not again when the old wait runs out."""
+    alarms = _RecorderAlarms()
+    first = (_FakeSession(), _FakeSession(notifications=["disconnect"]))
+    second = (_FakeSession(), _FakeSession())
+    session, _ = _make_session(o1_adapter_src, alarms, _pair_factory([*first, *second]))
+    cycles = []  # the connect cycle of each run
+
+    def locked_once(ru_config):  # noqa: ARG001 - cycle handler signature
+        cycles.append(session.stats["connect_cycles"])
+        return 0.5 if len(cycles) == 1 else None
+
+    session.register_cycle_handler(locked_once)
+    started = time.monotonic()
+
+    asyncio.run(_drive(session, lambda s: s.stats["connect_cycles"] >= 2 and time.monotonic() - started > 1.0))
+
+    assert cycles == [1, 2]
+
+
 class _AnsweringThenDead(_FakeSession):
     """Notification session double whose O-RU stops answering after N RPCs."""
 
@@ -1245,6 +1304,43 @@ def test_unanswered_feed_recycles_after_the_handler(o1_adapter_src):
 
     assert len(runs) == 2, "the handler ran in both cycles (the first one to completion)"
     assert first[1].closed, "the dead pair was torn down"
+
+
+@mark.timeout(60)
+@mark.parametrize("retry_s", [0.6, 0.0], ids=["feed-during-the-retry", "reset-after-the-retry"])
+def test_unanswered_feed_during_a_retry_recycles_after_it(o1_adapter_src, retry_s):
+    """A reset the O-RU never answers during a retry, or right after it, ends
+    the cycle as on the handler's first run: the retry completes, then the
+    session recycles on the unanswered reset, before any starvation."""
+    alarms = _RecorderAlarms()
+    # the initial reset and the reset after the first run are answered; the next one,
+    # a feed at 0.2 s into a 0.6-s retry or the reset after an instant one, is not
+    first = (_FakeSession(), _AnsweringThenDead(answers=2))
+    second = (_FakeSession(), _FakeSession(notifications=[SUPERVISION_PAYLOAD.format(session_id=2)]))
+    session, _ = _make_session(
+        o1_adapter_src,
+        alarms,
+        _pair_factory([*first, *second]),
+        ru_supervision_interval=0.4,
+        ru_supervision_guard=0.2,
+    )
+    cycles = []  # the connect cycle of each run
+
+    def locked_once(ru_config):  # noqa: ARG001 - cycle handler signature
+        cycles.append(session.stats["connect_cycles"])
+        if len(cycles) == 1:
+            return 0.05
+        if len(cycles) == 2:
+            time.sleep(retry_s)
+        return None
+
+    session.register_cycle_handler(locked_once)
+
+    asyncio.run(_drive(session, lambda s: s.stats["connect_cycles"] >= 2 and s.stats["supervision_notifications"] >= 1))
+
+    assert cycles == [1, 1, 2], "the retry ran to completion in the first cycle"
+    assert first[1].closed, "the dead pair was torn down"
+    assert session.stats["starvations"] == 0
 
 
 _INTERLEAVE = "urn:ietf:params:netconf:capability:interleave:1.0"

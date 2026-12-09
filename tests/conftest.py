@@ -17,7 +17,9 @@ import pytest
 import requests
 import yaml
 from ncclient import manager
+from ncclient.operations import RPCError
 from ncclient.transport.errors import TransportError
+from ncclient.xml_ import to_ele
 
 
 def pytest_collection_modifyitems(items):
@@ -61,6 +63,21 @@ def _wait_for(condition: Callable[[], Optional[object]], timeout: int = 120, int
 def wait_for():
     """Expose the polling helper to test modules."""
     return _wait_for
+
+
+@pytest.fixture
+def rpc_error():
+    """Build an ncclient RPCError carrying one protocol rpc-error with the given error-tag."""
+
+    def build(tag: str) -> RPCError:
+        return RPCError(
+            to_ele(
+                '<rpc-error xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><error-type>protocol</error-type>'
+                f"<error-tag>{tag}</error-tag><error-severity>error</error-severity></rpc-error>"
+            )
+        )
+
+    return build
 
 
 @pytest.fixture(scope="session")

@@ -20,7 +20,7 @@ import logging
 import threading
 
 from ncclient.operations import RPCError
-from ncclient.xml_ import to_ele
+from ncclient.operations.errors import TimeoutExpiredError
 from pytest import fixture, mark, raises, skip
 
 _CANDIDATE = "urn:ietf:params:netconf:capability:candidate:1.0"
@@ -44,22 +44,13 @@ _DELETE_PATTERN_7 = """<config xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
    <tdd-pattern-id>7</tdd-pattern-id></configurable-tdd-patterns></user-plane-configuration></config>"""
 
 
-def _rpc_error(tag):
-    return RPCError(
-        to_ele(
-            '<rpc-error xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><error-type>protocol</error-type>'
-            f"<error-tag>{tag}</error-tag><error-severity>error</error-severity></rpc-error>"
-        )
-    )
-
-
 class _RecordingManager:
     """ncclient manager stub that records the RPC sequence and fails the RPCs it is told to."""
 
     def __init__(self, capabilities, lock_denials=None, fail=None):
         self.server_capabilities = capabilities
         self.calls = []
-        self._lock_denials = dict(lock_denials or {})  # datastore -> how many locks to deny
+        self._lock_denials = lock_denials or {}  # datastore -> the errors its next locks raise
         self._fail = fail or {}
 
     def _call(self, *call):
@@ -70,8 +61,7 @@ class _RecordingManager:
     def lock(self, target):
         self.calls.append(("lock", target))
         if self._lock_denials.get(target):
-            self._lock_denials[target] -= 1
-            raise _rpc_error("lock-denied")
+            raise self._lock_denials[target].pop(0)
 
     def edit_config(self, config, format, target, default_operation, error_option):  # noqa: A002, ARG002
         self._call("edit-config", target, error_option)
@@ -130,6 +120,7 @@ def test_running_is_locked_and_edited_with_rollback_on_error(o1_adapter_src):
 
 
 @mark.timeout(60)
+@mark.parametrize("reply", ["rpc-error", "timeout"])
 @mark.parametrize(
     "failing, sent",
     [
@@ -137,9 +128,11 @@ def test_running_is_locked_and_edited_with_rollback_on_error(o1_adapter_src):
         ("commit", [("edit-config", "candidate", None), ("commit",)]),
     ],
 )
-def test_failed_candidate_edit_is_discarded_and_unlocked(o1_adapter_src, failing, sent):
-    manager = _RecordingManager((_CANDIDATE,), fail={failing: _rpc_error("invalid-value")})
-    with raises(RPCError):
+def test_failed_candidate_edit_is_discarded_and_unlocked(o1_adapter_src, rpc_error, failing, sent, reply):
+    """A rejected or unanswered edit or commit discards the candidate and releases both locks."""
+    error = rpc_error("invalid-value") if reply == "rpc-error" else TimeoutExpiredError("no reply")
+    manager = _RecordingManager((_CANDIDATE,), fail={failing: error})
+    with raises(type(error)):
         _edit(manager)
     assert manager.calls == [
         ("lock", "running"),
@@ -152,9 +145,30 @@ def test_failed_candidate_edit_is_discarded_and_unlocked(o1_adapter_src, failing
 
 
 @mark.timeout(60)
+def test_failed_discard_keeps_the_edit_error(o1_adapter_src, rpc_error):
+    """A discard that fails after a rejected edit is logged; the edit's rpc-error is what is raised."""
+    manager = _RecordingManager(
+        (_CANDIDATE,),
+        fail={"edit-config": rpc_error("invalid-value"), "discard-changes": TimeoutExpiredError("no reply")},
+    )
+    with raises(RPCError) as rejected:
+        _edit(manager)
+    assert rejected.value.tag == "invalid-value"
+    assert manager.calls[-2:] == [("unlock", "candidate"), ("unlock", "running")]
+
+
+@mark.timeout(60)
+def test_failed_unlock_does_not_fail_a_committed_edit(o1_adapter_src, rpc_error):
+    """The edit is committed, so an unlock the O-RU rejects is only logged, and running is still unlocked."""
+    manager = _RecordingManager((_CANDIDATE,), fail={"unlock": rpc_error("operation-failed")})
+    _edit(manager)
+    assert manager.calls[-3:] == [("commit",), ("unlock", "candidate"), ("unlock", "running")]
+
+
+@mark.timeout(60)
 @mark.parametrize("datastore", ["running", "candidate"])
-def test_lock_denied_is_retried(no_retry_wait, caplog, datastore):
-    manager = _RecordingManager((_CANDIDATE,), lock_denials={datastore: 2})
+def test_lock_denied_is_retried(no_retry_wait, rpc_error, caplog, datastore):
+    manager = _RecordingManager((_CANDIDATE,), lock_denials={datastore: [rpc_error("lock-denied")] * 2})
     with caplog.at_level(logging.WARNING):
         _edit(manager)
     assert manager.calls.count(("lock", datastore)) == 3
@@ -163,17 +177,21 @@ def test_lock_denied_is_retried(no_retry_wait, caplog, datastore):
 
 
 @mark.timeout(60)
-def test_lock_denied_gives_up_without_editing(no_retry_wait):
-    manager = _RecordingManager((_CANDIDATE,), lock_denials={"running": no_retry_wait.LOCK_ATTEMPTS})
+def test_lock_denied_gives_up_without_editing(no_retry_wait, rpc_error):
+    manager = _RecordingManager(
+        (_CANDIDATE,), lock_denials={"running": [rpc_error("lock-denied")] * no_retry_wait.LOCK_ATTEMPTS}
+    )
     with raises(RPCError):
         _edit(manager)
     assert manager.calls == [("lock", "running")] * no_retry_wait.LOCK_ATTEMPTS
 
 
 @mark.timeout(60)
-def test_denied_candidate_lock_releases_running(no_retry_wait):
+def test_denied_candidate_lock_releases_running(no_retry_wait, rpc_error):
     """Running is locked, candidate stays denied: nothing is edited, running is released."""
-    manager = _RecordingManager((_CANDIDATE,), lock_denials={"candidate": no_retry_wait.LOCK_ATTEMPTS})
+    manager = _RecordingManager(
+        (_CANDIDATE,), lock_denials={"candidate": [rpc_error("lock-denied")] * no_retry_wait.LOCK_ATTEMPTS}
+    )
     with raises(RPCError) as denied:
         _edit(manager)
     assert manager.calls == [

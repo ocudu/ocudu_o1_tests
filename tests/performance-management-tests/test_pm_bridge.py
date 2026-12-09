@@ -554,21 +554,14 @@ def test_configure_failure_semantics(o1_adapter_src, caplog):
 
 
 @mark.timeout(60)
-def test_configure_asks_to_run_again_while_the_datastore_is_locked(o1_adapter_src):
+def test_configure_asks_to_run_again_while_the_datastore_is_locked(o1_adapter_src, rpc_error):
     """A measurement edit another client's lock blocks is retried in the same
     cycle: on_cycle returns the wait for the session (M-plane clause 9.1.5)."""
-    from ncclient.operations.rpc import RPCError
-    from ncclient.xml_ import to_ele
     from ru_pm_bridge import RuPmBridge
     from xml_utils import LOCK_DENIED_RETRY_S
 
     def lock_denied(config=None):  # noqa: ARG001
-        raise RPCError(
-            to_ele(
-                '<rpc-error xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><error-type>protocol</error-type>'
-                "<error-tag>lock-denied</error-tag><error-severity>error</error-severity></rpc-error>"
-            )
-        )
+        raise rpc_error("lock-denied")
 
     locked = SimpleNamespace(
         get_perf_measurement_config=lambda operational=False: {},
