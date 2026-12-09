@@ -20,7 +20,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from pytest import fixture, mark
+from pytest import fail, fixture, mark
 
 UPLANE_NS = "urn:o-ran:uplane-conf:1.0"
 PATTERN_ID = 9
@@ -61,53 +61,72 @@ def _frame_offset(session):
 
 @fixture
 def forwarding_adapter(o1_adapter_src, netconf_manager, mock_ru_ssh_manager, tmp_path):
-    """Start a --profile du --ru_forward adapter after seeding the pattern on the source; yield its log path."""
-    for session in (netconf_manager, mock_ru_ssh_manager):
-        session.edit_config(target="running", config=_pattern_config())
-    netconf_manager.edit_config(target="running", config=_pattern_config(STARTUP_OFFSET))
-
+    """Start a --profile du --ru_forward adapter after seeding the pattern on the source; yield it and its log path."""
     username = os.getenv("NETCONF_USERNAME", "o1test")
     password = os.getenv("NETCONF_PASSWORD", "o1test")
     log_path = tmp_path / "adapter.log"
-    with open(log_path, "w", encoding="utf-8") as log:
-        # From the adapter root: the templates are looked up relative to the working directory.
-        # --ws_host and --ves_host keep their localhost defaults, where nothing listens.
-        proc = subprocess.Popen(
-            [
-                sys.executable, "src/o1_adapter.py", "--profile", "du", "--ru_forward",
-                "--netconf_host", os.getenv("NETCONF_HOST", "ocudu-netconf"),
-                "--netconf_username", username, "--netconf_password", password, "--netconf_no_hostkey_verify",
-                "--ru_netconf_host", os.getenv("MOCK_RU_HOST", "ocudu-mock-ru"),
-                "--ru_netconf_username", username, "--ru_netconf_password", password, "--ru_no_hostkey_verify",
-                "--config", str(tmp_path / "config.yaml"),
-            ],
-            cwd=Path(o1_adapter_src).parent,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-        )
+    proc = None
     try:
-        yield log_path
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
         for session in (netconf_manager, mock_ru_ssh_manager):
             session.edit_config(target="running", config=_pattern_config())
+        netconf_manager.edit_config(target="running", config=_pattern_config(STARTUP_OFFSET))
+
+        with open(log_path, "w", encoding="utf-8") as log:
+            # From the adapter root: the templates are looked up relative to the working directory.
+            # --ws_host and --ves_host keep their localhost defaults, where nothing listens.
+            proc = subprocess.Popen(
+                [
+                    sys.executable, "src/o1_adapter.py", "--profile", "du", "--ru_forward",
+                    "--netconf_host", os.getenv("NETCONF_HOST", "ocudu-netconf"),
+                    "--netconf_username", username, "--netconf_password", password, "--netconf_no_hostkey_verify",
+                    "--ru_netconf_host", os.getenv("MOCK_RU_HOST", "ocudu-mock-ru"),
+                    "--ru_netconf_username", username, "--ru_netconf_password", password, "--ru_no_hostkey_verify",
+                    "--ves_username", "o1test", "--ves_password", "o1test",
+                    "--config", str(tmp_path / "config.yaml"),
+                ],
+                cwd=Path(o1_adapter_src).parent,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+        yield proc, log_path
+    finally:
+        if proc is not None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        mock_ru_ssh_manager.edit_config(target="running", config=_pattern_config())
+        # The startup sync copied the RU's user-plane-configuration onto the source, which had none.
+        netconf_manager.edit_config(
+            target="running",
+            config=(
+                '<config xmlns="urn:ietf:params:xml:ns:netconf:base:1.0" '
+                'xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0">'
+                f'<user-plane-configuration xmlns="{UPLANE_NS}" nc:operation="remove"/></config>'
+            ),
+        )
 
 
 @mark.timeout(240)
 def test_ru_forward_with_rendering_profile(forwarding_adapter, netconf_manager, mock_ru_ssh_manager, wait_for):
     """The startup forward and a later source edit both reach the RU, next to the DU's rendered config."""
+    proc, log_path = forwarding_adapter
+
+    def forwarded(offset):
+        # fail() raises past wait_for, which swallows Exception, so an exited adapter fails at once.
+        if proc.poll() is not None:
+            fail(f"adapter exited {proc.returncode}")
+        return _frame_offset(mock_ru_ssh_manager) == offset
+
     try:
-        wait_for(lambda: _frame_offset(mock_ru_ssh_manager) == STARTUP_OFFSET, timeout=90)
+        wait_for(lambda: forwarded(STARTUP_OFFSET), timeout=90)
 
         netconf_manager.edit_config(target="running", config=_pattern_config(EDITED_OFFSET))
-        wait_for(lambda: _frame_offset(mock_ru_ssh_manager) == EDITED_OFFSET, timeout=60)
+        wait_for(lambda: forwarded(EDITED_OFFSET), timeout=60)
     finally:
-        log = forwarding_adapter.read_text(encoding="utf-8", errors="replace")
+        log = log_path.read_text(encoding="utf-8", errors="replace")
         print(log[-4000:])
 
     assert "No top-level config nodes left after filters" not in log
-    assert "Generating " in log, "the du profile rendered the ManagedElement config"
+    assert "Generating " in log, "the du profile did not render the ManagedElement config"
