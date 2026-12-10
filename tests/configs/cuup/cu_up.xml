@@ -56,6 +56,12 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
         <addrs>127.0.0.1</addrs>
         <port>36421</port>
       </ocudu_e2_extensions>
+      <ocudu_buffer_pool_extensions>
+        <nof_segments>1048576</nof_segments>
+        <segment_size>2048</segment_size>
+        <use_hugepages>false</use_hugepages>
+      </ocudu_buffer_pool_extensions>
+
       <ocudu_log_extensions>
         <filename>/tmp/cu_up.log</filename>
         <all_level>warning</all_level>

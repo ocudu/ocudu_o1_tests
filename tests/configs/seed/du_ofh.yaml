@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
 # A DU on an Open Fronthaul RU: base-cell options at the top of ru_ofh (handed down to the cell), uncompressed
-# PRACH, and an F1 retry flag (no model: residual).
+# PRACH, an F1 retry flag (no model: residual), and a non-default buffer pool (on the DU).
 ru_ofh:
   t1a_max_cp_dl: 470
   t1a_min_cp_dl: 258
@@ -34,6 +34,10 @@ cell_cfg:
   plmn: "00101"
   tac: 7
 gnb_du_id: 1
+buffer_pool:
+  nof_segments: 524288
+  segment_size: 4096
+  use_hugepages: true
 f1ap:
   addrs: [10.0.0.1]
   bind_addrs: [10.0.0.3]

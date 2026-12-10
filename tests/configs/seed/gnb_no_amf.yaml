@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
 # SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
-# A gNB in test mode with no cu_cp section at all: no AMF, every identity key left to the gNB.
+# A gNB in test mode with no cu_cp section at all: no AMF, every identity key left to the gNB, and a
+# non-default buffer pool (on the CU-CP).
 ru_dummy: {}
 cell_cfg:
   pci: 1
@@ -20,3 +21,7 @@ test_mode:
     ri: 1
 metrics:
   autostart_stdout_metrics: true
+buffer_pool:
+  nof_segments: 524288
+  segment_size: 4096
+  use_hugepages: true
