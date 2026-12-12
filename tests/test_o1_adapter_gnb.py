@@ -871,6 +871,527 @@ def test_energy_saving_switches_cell_off_and_on(
         _remove_energy_saving_function(netconf_manager)
 
 
+_NRCELLCU_EXT_NS = "urn:ocudu-gnbcucpfunction-extension:1.0"
+_NRCELLCU_NS = "urn:3gpp:sa5:_3gpp-nr-nrm-nrcellcu"
+# The NRCellCU of every gNB config here and the sector_id of each; the NCI of a cell is 0x1000 + sector_id.
+_ALL_CELLS = {"nrcellcu1": 0, "nrcellcu2": 1, "nrcellcu3": 2}
+_NRCELLCUS = """
+<ManagedElement xmlns="urn:3gpp:sa5:_3gpp-common-managed-element">
+  <id>ran1</id>
+  <GNBCUCPFunction xmlns="urn:3gpp:sa5:_3gpp-nr-nrm-gnbcucpfunction">
+    <id>cucp1</id>
+    {}
+  </GNBCUCPFunction>
+</ManagedElement>
+"""
+
+
+def _cell_state_xml(**leaves):
+    """The attributes of an NRCellCU with admin_state and/or cell_barred (ocudu_nrcellcu_extensions)."""
+    body = "".join(f"<{leaf}>{value}</{leaf}>" for leaf, value in leaves.items())
+    return (
+        f'<attributes><ocudu_nrcellcu_extensions xmlns="{_NRCELLCU_EXT_NS}">{body}</ocudu_nrcellcu_extensions>'
+        "</attributes>"
+    )
+
+
+def _edit_cells(manager, cells, body: str):
+    """One edit that puts body under each of the NRCellCU named."""
+    _edit_running(
+        manager,
+        _NRCELLCUS.format(
+            "".join(f'<NRCellCU xmlns="{_NRCELLCU_NS}"><id>{cell}</id>{body}</NRCellCU>' for cell in cells)
+        ),
+    )
+
+
+def _set_cell_state(manager, cells=("nrcellcu1",), **leaves):
+    """Set admin_state and/or cell_barred of nrcellcu1, or of every NRCellCU named, in one edit."""
+    _edit_cells(manager, cells, _cell_state_xml(**leaves))
+
+
+def _remove_cell_state(manager, cells=("nrcellcu1",)):
+    _edit_cells(
+        manager,
+        cells,
+        f'<attributes><ocudu_nrcellcu_extensions xmlns="{_NRCELLCU_EXT_NS}" xmlns:nc="{_NC_NS}" '
+        'nc:operation="remove"/></attributes>',
+    )
+
+
+def _set_cell_state_and_energy_saving(manager, admin_state: str, control: str):
+    """Set admin_state and energySavingControl of nrcellcu1 in one edit."""
+    _edit_running(
+        manager,
+        _NRCELLCU1.format(
+            f'<attributes><ocudu_nrcellcu_extensions xmlns="{_NRCELLCU_EXT_NS}"><admin_state>{admin_state}'
+            "</admin_state></ocudu_nrcellcu_extensions></attributes>"
+            f'<CESManagementFunction xmlns="{_CES_NS}"><id>1</id>'
+            f"<attributes><energySavingControl>{control}</energySavingControl></attributes></CESManagementFunction>"
+        ),
+    )
+
+
+def _command_fate(event):
+    """What became of a command, as the mock gNB's event log marks it: refused by the CU-CP, undone by the
+    DU's failure, or held."""
+    return "refused" if event.get("refused") else "undone" if event.get("undone") else "held"
+
+
+def _mock_cell_state(read_ws_events, sector_id=0):
+    """(admin_state, cell_barred) of the cell of nrcellcu1, or of the cell with another sector_id, in the mock
+    gNB, replayed from the commands that held since the event log was cleared. The mock stops when a client
+    disconnects, so a test cannot ask it. The cell is up and unbarred when a test starts and after a restart
+    of the mock (quit)."""
+    cgi = dict(_ES_CGI, nci=_ES_CGI["nci"] + sector_id)
+    locked = barred = False
+    for event in read_ws_events():
+        cmd = event.get("cmd")
+        if _command_fate(event) != "held":
+            continue
+        if cmd == "quit":
+            locked = barred = False
+        elif event.get("cgi") == cgi and cmd in ("cell_lock", "cell_unlock"):
+            locked = cmd == "cell_lock"
+        elif event.get("cgi") == cgi and cmd in ("cell_bar", "cell_unbar"):
+            barred = cmd == "cell_bar"
+    return ("locked" if locked else "unlocked"), barred
+
+
+def _list_cell(ws_event_log_path, name: str, listed: bool):
+    """Put the cell of nrcellcu1 on one of the mock gNB's lists, or take it off: the mock reads each list from
+    a file next to its event log."""
+    path = ws_event_log_path.with_name(f"mock_gnb_cells_{name}.json")
+    if listed:
+        path.write_text(json.dumps([_ES_CGI["nci"]]), encoding="utf-8")
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _set_cell_away(ws_event_log_path, away: bool, declared: bool = False):
+    """Tell the mock gNB that the DU of the cell of nrcellcu1 has not connected (or has). declared: the CU-CP
+    was started with the cell (cu_cp.logical_cells), so it has the cell without its DU and refuses every
+    command for it. That is a list of its own."""
+    _list_cell(ws_event_log_path, "declared_away" if declared else "away", away)
+
+
+def _set_du_failing(ws_event_log_path, failing: bool):
+    """Tell the mock gNB that the DU of the cell of nrcellcu1 fails every update (or no longer does): the CU-CP
+    takes a command for the cell and has the new state at once, and the old state is back two seconds later."""
+    _list_cell(ws_event_log_path, "du_failing", failing)
+
+
+def _declared_cell(load_config, sector_id=0):
+    """The cu_cp.logical_cells entry of the cell of nrcellcu1, or of the cell with another sector_id, in the
+    config file, None without one. The adapter writes the file once it has dealt with an edit, so the entry
+    shows that an edit has been processed."""
+    cells = (load_config().get("cu_cp") or {}).get("logical_cells") or []
+    return next((cell for cell in cells if cell.get("sector_id") == sector_id), None)
+
+
+def _no_declared_cell(load_config):
+    return "logical_cells" not in (load_config().get("cu_cp") or {})
+
+
+def _restore_cell_state(manager, ws_event_log_path, read_ws_events, load_config, wait_for, cells=("nrcellcu1",)):
+    """Leave the cell unlocked and unbarred and nrcellcu1 without the extension, as the other tests find it
+    (cells: every NRCellCU a test gave a state). Returns once the adapter has processed both edits, so that
+    the next test starts with an idle adapter."""
+    _set_cell_away(ws_event_log_path, False)
+    _set_cell_away(ws_event_log_path, False, declared=True)
+    _set_du_failing(ws_event_log_path, False)
+    _set_cell_state(manager, cells, admin_state="unlocked", cell_barred="false")
+    wait_for(
+        lambda: all(
+            _mock_cell_state(read_ws_events, sector_id) == ("unlocked", False)
+            and _declared_cell(load_config, sector_id)
+            == {"sector_id": sector_id, "admin_state": "unlocked", "cell_barred": False}
+            for sector_id in (_ALL_CELLS[cell] for cell in cells)
+        ),
+        timeout=90,
+    )
+    _remove_cell_state(manager, cells)
+    wait_for(lambda: _no_declared_cell(load_config), timeout=60)
+
+
+def _cell_commands(read_ws_events, fate=None):
+    """The lock and bar commands the mock gNB received for the cell of nrcellcu1, in order. fate: only the
+    ones that were "refused", "undone" or "held" (_command_fate)."""
+    return [
+        event["cmd"]
+        for event in read_ws_events()
+        if event.get("cmd") in ("cell_lock", "cell_unlock", "cell_bar", "cell_unbar")
+        and event.get("cgi") == _ES_CGI
+        and fate in (None, _command_fate(event))
+    ]
+
+
+@mark.timeout(400)
+def test_cell_lock_and_bar_at_runtime(
+    netconf_manager, load_config, o1_adapter_base_url, ws_event_log_path, read_ws_events, wait_for
+):
+    logger.info("An NRCellCU's admin_state and cell_barred lock and bar the cell at runtime and reach the config file.")
+    ws_event_log_path.unlink(missing_ok=True)
+
+    def _quits():
+        return len([e for e in read_ws_events() if e.get("cmd") == "quit"])
+
+    try:
+        # Bar before lock, each sent once, without a restart.
+        _set_cell_state(netconf_manager, admin_state="locked", cell_barred="true")
+        wait_for(lambda: _mock_cell_state(read_ws_events) == ("locked", True), timeout=60)
+        assert _cell_commands(read_ws_events) == ["cell_bar", "cell_lock"]
+        assert not _quits(), "a lock or a bar must not restart the gNB"
+
+        # The config file carries the state, so a restarted CU-CP starts with it. The list names every cell:
+        # a CU-CP that is given it activates only the cells in it.
+        wait_for(lambda: (load_config().get("cu_cp") or {}).get("logical_cells"), timeout=30)
+        config = load_config()
+        logical = {cell["sector_id"]: cell for cell in config["cu_cp"]["logical_cells"]}
+        assert logical[0] == {"sector_id": 0, "admin_state": "locked", "cell_barred": True}
+        assert {cell.get("sector_id", 0) for cell in config.get("cells") or []} <= set(logical)
+        assert all(
+            (cell["admin_state"], cell["cell_barred"]) == ("unlocked", False)
+            for sector_id, cell in logical.items()
+            if sector_id != 0
+        )
+
+        # The mock reads no config file: after its restart the cell is up again, and the adapter applies both again.
+        asyncio.run(_restart_mock_gnb())
+        wait_for(lambda: _cell_commands(read_ws_events) == ["cell_bar", "cell_lock"] * 2, timeout=120)
+
+        _set_cell_state(netconf_manager, admin_state="unlocked", cell_barred="false")
+        wait_for(lambda: _mock_cell_state(read_ws_events) == ("unlocked", False), timeout=60)
+        assert _cell_commands(read_ws_events)[4:] == ["cell_unbar", "cell_unlock"]
+        assert _quits() == 1, "only the test's own restart may quit the gNB"
+        assert requests.get(f"{o1_adapter_base_url}/config-healthy", timeout=5).status_code == 200
+
+        # Without the extension on any NRCellCU the config file has no list again.
+        _remove_cell_state(netconf_manager)
+        wait_for(lambda: _no_declared_cell(load_config), timeout=60)
+    finally:
+        _restore_cell_state(netconf_manager, ws_event_log_path, read_ws_events, load_config, wait_for)
+
+
+@mark.timeout(400)
+def test_cell_lock_and_energy_saving_share_one_lock(
+    netconf_manager, load_config, ws_event_log_path, read_ws_events, wait_for
+):
+    logger.info("A cell stays locked while its admin_state or energy saving asks for it.")
+    ws_event_log_path.unlink(missing_ok=True)
+
+    def _count(cmd):
+        return _cell_commands(read_ws_events).count(cmd)
+
+    def _admin_state(admin_state):
+        """Set admin_state and wait until the adapter has processed it: it then writes it into the config file."""
+        _set_cell_state(netconf_manager, admin_state=admin_state)
+        wait_for(lambda: (_declared_cell(load_config) or {}).get("admin_state") == admin_state, timeout=60)
+
+    try:
+        # Energy saving first: the administrative lock finds the cell locked and sends nothing.
+        _set_energy_saving_control(netconf_manager, "toBeEnergySaving")
+        wait_for(lambda: _energy_saving_state(netconf_manager) == "isEnergySaving", timeout=60)
+        _admin_state("locked")
+        assert _count("cell_lock") == 1
+
+        # The end of energy saving leaves the administratively locked cell locked.
+        _set_energy_saving_control(netconf_manager, "toBeNotEnergySaving")
+        wait_for(lambda: _energy_saving_state(netconf_manager) == "isNotEnergySaving", timeout=60)
+        assert _count("cell_unlock") == 0 and _mock_cell_state(read_ws_events)[0] == "locked"
+
+        # The administrative unlock is the last reason to go: the cell comes back.
+        _admin_state("unlocked")
+        wait_for(lambda: _mock_cell_state(read_ws_events)[0] == "unlocked", timeout=60)
+        assert _count("cell_unlock") == 1
+
+        # The other order: the administrative lock first, then energy saving, which sends nothing.
+        _admin_state("locked")
+        wait_for(lambda: _mock_cell_state(read_ws_events)[0] == "locked", timeout=60)
+        _set_energy_saving_control(netconf_manager, "toBeEnergySaving")
+        wait_for(lambda: _energy_saving_state(netconf_manager) == "isEnergySaving", timeout=60)
+        assert _count("cell_lock") == 2
+
+        # The administrative unlock leaves the cell that is saving energy locked.
+        _admin_state("unlocked")
+        assert _count("cell_unlock") == 1 and _mock_cell_state(read_ws_events)[0] == "locked"
+
+        # The end of energy saving is the last reason to go.
+        _set_energy_saving_control(netconf_manager, "toBeNotEnergySaving")
+        wait_for(lambda: _mock_cell_state(read_ws_events)[0] == "unlocked", timeout=60)
+        assert _count("cell_unlock") == 2
+    finally:
+        _remove_energy_saving_function(netconf_manager)
+        _restore_cell_state(netconf_manager, ws_event_log_path, read_ws_events, load_config, wait_for)
+
+
+@mark.timeout(300)
+def test_cell_state_waits_for_the_du_of_the_cell(
+    netconf_manager, load_config, ws_event_log_path, read_ws_events, wait_for
+):
+    logger.info("A lock for a cell whose DU has not connected is applied once the CU-CP has the cell.")
+    ws_event_log_path.unlink(missing_ok=True)
+
+    def _asked():
+        """How often the adapter has asked the mock gNB for the state of the cell."""
+        return len([e for e in read_ws_events() if e.get("cmd") == "cell_status" and e.get("cgi") == _ES_CGI])
+
+    try:
+        # The adapter asks for the cell's state, is told there is no such cell, and writes the config file.
+        _set_cell_away(ws_event_log_path, True)
+        _set_cell_state(netconf_manager, admin_state="locked", cell_barred="true")
+        wait_for(
+            lambda: _declared_cell(load_config) == {"sector_id": 0, "admin_state": "locked", "cell_barred": True},
+            timeout=60,
+        )
+        asked = _asked()
+        assert asked >= 1, "the adapter reads the cell's state before it sends anything"
+        assert _cell_commands(read_ws_events) == [], "the CU-CP does not have the cell yet"
+        assert not [e for e in read_ws_events() if e.get("cmd") == "quit"], "a waiting cell must not restart the gNB"
+
+        # The adapter looks at such a cell again every 30 seconds.
+        _set_cell_away(ws_event_log_path, False)
+        wait_for(lambda: _mock_cell_state(read_ws_events) == ("locked", True), timeout=120)
+        assert _cell_commands(read_ws_events) == ["cell_bar", "cell_lock"]
+        assert _asked() > asked, "the lock follows a later read of the cell's state"
+    finally:
+        _restore_cell_state(netconf_manager, ws_event_log_path, read_ws_events, load_config, wait_for)
+
+
+@mark.timeout(400)
+def test_cell_state_the_cu_cp_refuses_is_sent_again(
+    netconf_manager, load_config, ws_event_log_path, read_ws_events, wait_for
+):
+    logger.info("A lock or a bar the CU-CP refuses is sent again until the CU-CP takes it.")
+    ws_event_log_path.unlink(missing_ok=True)
+
+    def _refused():
+        return _cell_commands(read_ws_events, fate="refused")
+
+    def _taken():
+        return _cell_commands(read_ws_events, fate="held")
+
+    try:
+        # A CU-CP that was started with the cell has it before its DU connects: it answers for the cell and
+        # refuses every command for it. So the adapter reads the cell as unlocked and sends a lock, which is
+        # refused, and the config file carries the state all the same.
+        _set_cell_away(ws_event_log_path, True, declared=True)
+        _set_cell_state(netconf_manager, admin_state="locked")
+        wait_for(
+            lambda: _refused() and (_declared_cell(load_config) or {}).get("admin_state") == "locked", timeout=60
+        )
+        assert _mock_cell_state(read_ws_events) == ("unlocked", False)
+        assert not [e for e in read_ws_events() if e.get("cmd") == "quit"], "a refused command must not restart the gNB"
+
+        # The DU connects. The adapter sends a refused command again every 30 seconds, and the CU-CP takes it.
+        _set_cell_away(ws_event_log_path, False, declared=True)
+        wait_for(lambda: _mock_cell_state(read_ws_events) == ("locked", False), timeout=120)
+        assert _taken() == ["cell_lock"] and set(_refused()) == {"cell_lock"}
+
+        # The same for a bar, on the cell that is locked now and needs no other command.
+        _set_cell_away(ws_event_log_path, True, declared=True)
+        _set_cell_state(netconf_manager, cell_barred="true")
+        wait_for(lambda: "cell_bar" in _refused(), timeout=60)
+        assert _mock_cell_state(read_ws_events) == ("locked", False)
+        _set_cell_away(ws_event_log_path, False, declared=True)
+        wait_for(lambda: _mock_cell_state(read_ws_events) == ("locked", True), timeout=120)
+        assert _taken() == ["cell_lock", "cell_bar"] and set(_refused()) == {"cell_lock", "cell_bar"}
+    finally:
+        _restore_cell_state(netconf_manager, ws_event_log_path, read_ws_events, load_config, wait_for)
+
+
+@mark.timeout(500)
+def test_cell_state_the_du_fails_is_sent_again(
+    netconf_manager, load_config, ws_event_log_path, read_ws_events, wait_for
+):
+    logger.info("A bar or an unlock the CU-CP takes and the DU then fails is sent again until it holds.")
+    ws_event_log_path.unlink(missing_ok=True)
+
+    def _undone():
+        return _cell_commands(read_ws_events, fate="undone")
+
+    try:
+        # The CU-CP answers a command when it is scheduled and has the new state at once; it puts the old
+        # state back when the DU fails the update. The reply says nothing of that, so the adapter reads a
+        # cell again 30 seconds after a command: it finds the cell unbarred and sends the bar again.
+        _set_du_failing(ws_event_log_path, True)
+        _set_cell_state(netconf_manager, cell_barred="true")
+        wait_for(lambda: _undone() and (_declared_cell(load_config) or {}).get("cell_barred") is True, timeout=60)
+        assert _mock_cell_state(read_ws_events) == ("unlocked", False)
+        _set_du_failing(ws_event_log_path, False)
+        wait_for(lambda: _mock_cell_state(read_ws_events) == ("unlocked", True), timeout=120)
+
+        # The same for an unlock, which the CU-CP shows as done until the DU's failure arrives.
+        _set_cell_state(netconf_manager, admin_state="locked")
+        wait_for(lambda: _mock_cell_state(read_ws_events) == ("locked", True), timeout=60)
+        _set_du_failing(ws_event_log_path, True)
+        _set_cell_state(netconf_manager, admin_state="unlocked")
+        wait_for(lambda: "cell_unlock" in _undone(), timeout=60)
+        assert _mock_cell_state(read_ws_events) == ("locked", True)
+        _set_du_failing(ws_event_log_path, False)
+        wait_for(lambda: _mock_cell_state(read_ws_events) == ("unlocked", True), timeout=120)
+        assert _cell_commands(read_ws_events, fate="held") == ["cell_bar", "cell_lock", "cell_unlock"]
+        assert set(_undone()) == {"cell_bar", "cell_unlock"}
+        assert not _ws_commands(read_ws_events, "quit"), "a command the DU fails must not restart the gNB"
+    finally:
+        _restore_cell_state(netconf_manager, ws_event_log_path, read_ws_events, load_config, wait_for)
+
+
+@mark.timeout(500)
+def test_cell_states_of_every_cell_change_in_one_edit(
+    netconf_manager, load_config, o1_adapter_base_url, ws_event_log_path, read_ws_events, wait_for
+):
+    logger.info("An edit that bars or locks every cell, or a cell along with a mobility change, restarts nothing.")
+    ws_event_log_path.unlink(missing_ok=True)
+
+    def _states():
+        return [_mock_cell_state(read_ws_events, sector_id) for sector_id in _ALL_CELLS.values()]
+
+    def _cells_sent(cmd):
+        """The sector_id of the cells the mock gNB received cmd for."""
+        return sorted(event["cgi"]["nci"] - _ES_CGI["nci"] for event in _ws_commands(read_ws_events, cmd))
+
+    relations_removed = "".join(
+        f'<NRCellRelation xmlns="{_NRCELLRELATION_NS}" xmlns:nc="{_NC_NS}" nc:operation="delete"><id>{rel}</id>'
+        "</NRCellRelation>"
+        for rel in ("rel-0-to-1", "rel-0-to-2")
+    )
+    try:
+        # Every cell barred in one edit, on cells that carry no state yet, then every cell locked in one
+        # edit: one command per cell each time.
+        _set_cell_state(netconf_manager, _ALL_CELLS, cell_barred="true")
+        wait_for(lambda: _states() == [("unlocked", True)] * 3, timeout=60)
+        _set_cell_state(netconf_manager, _ALL_CELLS, admin_state="locked")
+        wait_for(lambda: _states() == [("locked", True)] * 3, timeout=90)
+        assert _cells_sent("cell_bar") == _cells_sent("cell_lock") == sorted(_ALL_CELLS.values())
+
+        # A cell's state along with a mobility change in one edit: the cell is unbarred with cell_unbar and
+        # loses its neighbours with mobility_neighbor_remove.
+        _edit_running(netconf_manager, _NRCELLCU1.format(_cell_state_xml(cell_barred="false") + relations_removed))
+        wait_for(
+            lambda: _mock_cell_state(read_ws_events) == ("locked", False)
+            and len(_ws_commands(read_ws_events, "mobility_neighbor_remove")) >= 2,
+            timeout=90,
+        )
+
+        # The neighbours back. The adapter deals with the edits in turn, so a restart that one of the edits
+        # above asked for has reached the gNB by the time this one shows.
+        _edit_running(netconf_manager, _NRCELLCU1_RELATIONS)
+        wait_for(lambda: len(_ws_commands(read_ws_events, "mobility_neighbor_add")) >= 2, timeout=90)
+        assert not _ws_commands(read_ws_events, "quit"), "none of these edits may restart the gNB"
+        assert requests.get(f"{o1_adapter_base_url}/config-healthy", timeout=5).status_code == 200
+    finally:
+        _edit_running(netconf_manager, _NRCELLCU1_RELATIONS)
+        _restore_cell_state(netconf_manager, ws_event_log_path, read_ws_events, load_config, wait_for, _ALL_CELLS)
+
+
+@mark.timeout(400)
+def test_cell_without_its_extension_goes_back_to_the_defaults(
+    netconf_manager, load_config, ws_event_log_path, read_ws_events, wait_for
+):
+    logger.info("A locked and barred cell whose NRCellCU loses the extension is unbarred and unlocked.")
+    ws_event_log_path.unlink(missing_ok=True)
+
+    def _lock_and_bar():
+        _set_cell_state(netconf_manager, admin_state="locked", cell_barred="true")
+        wait_for(
+            lambda: _mock_cell_state(read_ws_events) == ("locked", True)
+            and _declared_cell(load_config) == {"sector_id": 0, "admin_state": "locked", "cell_barred": True},
+            timeout=60,
+        )
+
+    try:
+        # The config file says nothing of the cell any more, which a CU-CP reads as unlocked and not barred:
+        # the running one is brought there without a restart.
+        _lock_and_bar()
+        _remove_cell_state(netconf_manager)
+        wait_for(lambda: _mock_cell_state(read_ws_events) == ("unlocked", False), timeout=60)
+        assert _cell_commands(read_ws_events) == ["cell_bar", "cell_lock", "cell_unbar", "cell_unlock"]
+        wait_for(lambda: _no_declared_cell(load_config), timeout=60)
+
+        # A cell whose DU is away when the extension goes is brought there once the CU-CP has the cell.
+        _lock_and_bar()
+        _set_cell_away(ws_event_log_path, True)
+        _remove_cell_state(netconf_manager)
+        wait_for(lambda: _no_declared_cell(load_config), timeout=60)
+        assert _cell_commands(read_ws_events)[4:] == ["cell_bar", "cell_lock"], "the CU-CP does not have the cell"
+        _set_cell_away(ws_event_log_path, False)
+        wait_for(lambda: _mock_cell_state(read_ws_events) == ("unlocked", False), timeout=120)
+        assert _cell_commands(read_ws_events)[6:] == ["cell_unbar", "cell_unlock"]
+        assert not [e for e in read_ws_events() if e.get("cmd") == "quit"], "no restart for a removed extension"
+    finally:
+        _restore_cell_state(netconf_manager, ws_event_log_path, read_ws_events, load_config, wait_for)
+
+
+@mark.timeout(400)
+def test_cell_lock_and_energy_saving_change_in_one_edit(
+    netconf_manager, load_config, configure_mock_smo, read_smo_events, ws_event_log_path, read_ws_events, wait_for
+):
+    logger.info("An edit that changes admin_state and energySavingControl of a cell sends one lock or unlock at most.")
+    ws_event_log_path.unlink(missing_ok=True)
+    configure_mock_smo("", clear_log=True)
+
+    def _count(cmd):
+        return _cell_commands(read_ws_events).count(cmd)
+
+    def _cell_states_told():
+        """The cellState values of the cell's NRCellDU that the SMO was told, in order."""
+        return [new["cellState"] for dn, new in _attribute_value_changes(read_smo_events) if dn == _ES_DU_DN]
+
+    def _edit(admin_state, control, energy_saving_state):
+        """Set both in one edit and wait until the adapter has dealt with it. The energy-saving state shows
+        well within the 30 seconds a switch waits for its cell: a switch that waits for a lock nobody sends,
+        or whose lock is refused, is only reported after its retry."""
+        _set_cell_state_and_energy_saving(netconf_manager, admin_state, control)
+        wait_for(lambda: _energy_saving_state(netconf_manager) == energy_saving_state, timeout=20)
+        wait_for(lambda: (_declared_cell(load_config) or {}).get("admin_state") == admin_state, timeout=60)
+
+    try:
+        # Locked and switched off: one lock serves both.
+        _edit("locked", "toBeEnergySaving", "isEnergySaving")
+        assert (_count("cell_lock"), _count("cell_unlock")) == (1, 0)
+        assert _mock_cell_state(read_ws_events)[0] == "locked"
+
+        # Unlocked and switched on: one unlock.
+        _edit("unlocked", "toBeNotEnergySaving", "isNotEnergySaving")
+        wait_for(lambda: _mock_cell_state(read_ws_events)[0] == "unlocked", timeout=60)
+        assert (_count("cell_lock"), _count("cell_unlock")) == (1, 1)
+
+        # Unlocked and switched off, on a cell that is administratively locked: it is off already and stays
+        # so. The CU-CP refuses a lock for a locked cell, so none is sent.
+        _set_cell_state(netconf_manager, admin_state="locked")
+        wait_for(lambda: (_declared_cell(load_config) or {}).get("admin_state") == "locked", timeout=60)
+        wait_for(lambda: _mock_cell_state(read_ws_events)[0] == "locked", timeout=60)
+        _edit("unlocked", "toBeEnergySaving", "isEnergySaving")
+        assert (_count("cell_lock"), _count("cell_unlock")) == (2, 1)
+        assert _mock_cell_state(read_ws_events)[0] == "locked"
+        # The SMO is told that the cell is off although the switch sent it no lock: only a cell that is
+        # administratively locked at its switch is left out of the report.
+        wait_for(lambda: _cell_states_told()[-1:] == ["IDLE"], timeout=30)
+
+        # Locked and switched on: the cell keeps its lock for the other reason.
+        _edit("locked", "toBeNotEnergySaving", "isNotEnergySaving")
+        assert (_count("cell_lock"), _count("cell_unlock")) == (2, 1)
+        assert _mock_cell_state(read_ws_events)[0] == "locked"
+
+        # The administrative unlock is the last reason to go.
+        _set_cell_state(netconf_manager, admin_state="unlocked")
+        wait_for(lambda: _mock_cell_state(read_ws_events)[0] == "unlocked", timeout=60)
+        assert (_count("cell_lock"), _count("cell_unlock")) == (2, 2)
+        assert not [e for e in read_ws_events() if e.get("cmd") == "quit"], "none of these edits may restart the gNB"
+    finally:
+        _remove_energy_saving_function(netconf_manager)
+        _restore_cell_state(netconf_manager, ws_event_log_path, read_ws_events, load_config, wait_for)
+
+
+@mark.timeout(60)
+@mark.parametrize(("leaf", "value"), [("admin_state", "shutting_down"), ("cell_barred", "yes")])
+def test_cell_state_edit_rejected(netconf_manager, leaf, value):
+    logger.info("The NRCellCU extension takes only the states a logical cell can be configured with.")
+    with raises(RPCError):
+        _set_cell_state(netconf_manager, **{leaf: value})
+
+
 @mark.timeout(60)
 @mark.parametrize(
     ("function", "body", "reason"),
