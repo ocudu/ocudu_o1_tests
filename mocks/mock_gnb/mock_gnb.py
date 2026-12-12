@@ -17,6 +17,7 @@ import contextlib
 import json
 import logging
 import os
+import time
 from pathlib import Path
 from typing import Any, Dict
 
@@ -29,8 +30,33 @@ EVENT_LOG_PATH = (
 )
 EVENT_LOG_LOCK = asyncio.Lock()
 _EMIT_PERIOD_S = float(os.getenv("MOCK_GNB_EMIT_PERIOD_S", "1.0"))
-# NCIs locked via cell_lock. Process state only: like a real gNB, a restart brings every cell back up.
+# NCIs locked via cell_lock and barred via cell_bar. Process state only: the mock reads no config file, so
+# a restart brings every cell back up, unlocked and unbarred.
 _LOCKED_CELLS: set[int] = set()
+_BARRED_CELLS: set[int] = set()
+# NCIs whose DU has not connected, so the CU-CP does not have the cell: a JSON list that a test writes next
+# to the event log. The mock stops when a client disconnects, so a test has no connection of its own to it.
+_AWAY_CELLS_PATH = EVENT_LOG_PATH.with_name("mock_gnb_cells_away.json") if EVENT_LOG_PATH else None
+# A second such list, of the NCIs whose DU has not connected and that the CU-CP was started with
+# (cu_cp.logical_cells): it has the cell, answers cell_status for it and refuses every command for it.
+_DECLARED_AWAY_CELLS_PATH = EVENT_LOG_PATH.with_name("mock_gnb_cells_declared_away.json") if EVENT_LOG_PATH else None
+# A third list, of the NCIs whose DU fails every update. The CU-CP answers a command when it is scheduled and
+# has the new state at once; when the DU's failure arrives, _DU_FAILURE_S later, the old state is back
+# (lib/cu_cp/logical_cell_controller.cpp:60-107, :141-172, :210-231 @1676803).
+_DU_FAILING_CELLS_PATH = EVENT_LOG_PATH.with_name("mock_gnb_cells_du_failing.json") if EVENT_LOG_PATH else None
+_DU_FAILURE_S = float(os.getenv("MOCK_GNB_DU_FAILURE_S", "2.0"))
+# What cell_status shows of a command until the DU has answered it.
+_EARLY_STATE = {
+    "cell_lock": {"admin_state": "shutting_down"},
+    "cell_unlock": {"admin_state": "unlocked"},
+    "cell_bar": {"cell_barred": True},
+    "cell_unbar": {"cell_barred": False},
+}
+# NCI -> (the time.monotonic() of the DU's failure, the early state shown until then).
+_EARLY_STATES: Dict[int, tuple[float, Dict[str, Any]]] = {}
+# As the CU-CP answers (apps/units/o_cu_cp/cu_cp/commands/cu_cp_remote_commands.cpp:169, :226 @690d1c25).
+_NO_SERVED_DU = "CU-CP rejected {}: no served DU matches the provided CGI, or scheduling failed"
+_NO_SUCH_CELL = "CU-CP has no cell matching the provided CGI, or the state read failed"
 
 
 async def _record_event(event: Dict[str, Any]):
@@ -48,8 +74,19 @@ async def _record_event(event: Dict[str, Any]):
         await asyncio.to_thread(_append_line, serialized)
 
 
-def _build_response(request: Dict[str, Any]) -> Dict[str, Any]:
-    """Create a generic acknowledgement payload for the incoming command."""
+def _listed_cells(path: Path | None) -> set[int]:
+    """The NCIs a test has put on one of the lists; none without the file or with one that cannot be read."""
+    if not path:
+        return set()
+    try:
+        return set(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def _build_response(request: Dict[str, Any]) -> tuple[Dict[str, Any], str | None]:
+    """The reply to the incoming command, and what became of a command that leaves its cell as it was:
+    "refused", or "undone" when the CU-CP takes it and the DU's failure puts the old state back."""
     cmd = request.get("cmd", "unknown")
     response: Dict[str, Any] = {"ok": True, "cmd": cmd}
 
@@ -61,23 +98,45 @@ def _build_response(request: Dict[str, Any]) -> Dict[str, Any]:
         response["status"] = "ssb-updated"
     elif cmd == "rrm_policy_ratio_set":
         response["status"] = "rrm-policy-updated"
-    elif cmd in ("cell_lock", "cell_unlock", "cell_status"):
-        # Every CGI is a known cell; lock/unlock complete at once (the CU-CP's graceful stop is instant here).
+    elif cmd in ("cell_lock", "cell_unlock", "cell_bar", "cell_unbar", "cell_status"):
+        # Every CGI is a known cell unless a test took it away; lock/unlock complete at once (the CU-CP's
+        # graceful stop is instant here).
         nci = request.get("cgi", {}).get("nci")
+        if nci in _listed_cells(_AWAY_CELLS_PATH):
+            error = _NO_SUCH_CELL if cmd == "cell_status" else _NO_SERVED_DU.format(cmd)
+            return {"cmd": cmd, "error": error}, "refused"
+        declared_away = nci in _listed_cells(_DECLARED_AWAY_CELLS_PATH)
+        if declared_away and cmd != "cell_status":
+            return {"cmd": cmd, "error": _NO_SERVED_DU.format(cmd)}, "refused"
+        if cmd != "cell_status":
+            if nci in _listed_cells(_DU_FAILING_CELLS_PATH):
+                _EARLY_STATES[nci] = (time.monotonic() + _DU_FAILURE_S, _EARLY_STATE[cmd])
+                return response, "undone"
+            _EARLY_STATES.pop(nci, None)
         if cmd == "cell_lock":
+            if nci in _LOCKED_CELLS:
+                # The CU-CP refuses to lock a cell that is locked already.
+                return {"cmd": cmd, "error": _NO_SERVED_DU.format(cmd)}, "refused"
             _LOCKED_CELLS.add(nci)
         elif cmd == "cell_unlock":
             _LOCKED_CELLS.discard(nci)
+        elif cmd == "cell_bar":
+            _BARRED_CELLS.add(nci)
+        elif cmd == "cell_unbar":
+            _BARRED_CELLS.discard(nci)
         else:
             locked = nci in _LOCKED_CELLS
             response["result"] = {
                 "admin_state": "locked" if locked else "unlocked",
-                "operational_state": "disabled" if locked else "enabled",
-                "cell_barred": False,
+                "operational_state": "disabled" if locked or declared_away else "enabled",
+                "cell_barred": nci in _BARRED_CELLS,
             }
+            failure_at, early_state = _EARLY_STATES.get(nci, (0.0, {}))
+            if time.monotonic() < failure_at:
+                response["result"].update(early_state)
     else:
         response["status"] = "ack"
-    return response
+    return response, None
 
 
 _DUMMY_METRIC_FRAMES_JSONL = """\
@@ -125,9 +184,9 @@ async def client_handler(websocket: websockets.ServerConnection):
                 logging.warning("Dropping non-JSON WS message: %s", message)
                 continue
 
-            await _record_event(payload)
-
-            response = _build_response(payload)
+            response, fate = _build_response(payload)
+            # The log says which commands were refused or undone: a test reads the state of a cell from it.
+            await _record_event({**payload, fate: True} if fate else payload)
             await websocket.send(json.dumps(response))
             logging.info("TX to %s: %s", peer, response)
 
