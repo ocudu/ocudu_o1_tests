@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (C) 2021-2026 Software Radio Systems Limited
+# SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
+# SPDX-License-Identifier: BSD-3-Clause-Open-MPI
+
+# A standalone CU-CP that declares the cells of its DUs: one locked, one barred, in no order and with the
+# case OCUDU accepts for admin_state. It has no mobility cells, and its PLMN is not the scaffold's.
+gnb_id: 411
+gnb_id_bit_length: 22
+cu_cp:
+  amf:
+    addrs: [10.0.0.2]
+    bind_addrs: [10.0.0.1]
+    supported_tracking_areas:
+      - tac: 7
+        plmn_list:
+          - plmn: "90170"
+            tai_slice_support_list:
+              - sst: 1
+  logical_cells:
+    - sector_id: 2
+      admin_state: Locked
+    - sector_id: 1
+      cell_barred: true

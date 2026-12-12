@@ -29,6 +29,8 @@ NETCONF_IMAGE = os.getenv("NETCONF_IMAGE", "")
 CASES = {
     "gnb_sib_mobility.yaml": set(),
     "gnb_no_amf.yaml": set(),
+    "gnb_logical_cells.yaml": set(),
+    "cucp_logical_cells.yaml": set(),
     "cu_list_addresses.yaml": {
         "cu_cp.xnap.gateways[0].bind_addrs",
         "cu_cp.xnap.gateways[0].connections[0].peer_addrs",
