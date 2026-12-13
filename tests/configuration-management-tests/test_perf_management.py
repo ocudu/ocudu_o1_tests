@@ -23,6 +23,19 @@ _DELETE_PM = """<config xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
  <performance-measurement-objects xmlns="urn:o-ran:performance-management:1.0"
   xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0" nc:operation="delete"/></config>"""
 
+_PM_CARRIER = "Rx-Array-Carrier-PM"
+_CREATE_PM_CARRIER = f"""<config xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
+ <user-plane-configuration xmlns="urn:o-ran:uplane-conf:1.0"><rx-array-carriers>
+  <name>{_PM_CARRIER}</name><type>NR</type><absolute-frequency-center>640000</absolute-frequency-center>
+  <center-of-channel-bandwidth>3600000000</center-of-channel-bandwidth><channel-bandwidth>100000000</channel-bandwidth>
+  <downlink-radio-frame-offset>0</downlink-radio-frame-offset><downlink-sfn-offset>0</downlink-sfn-offset>
+  <gain-correction>0.0000</gain-correction><n-ta-offset>25600</n-ta-offset>
+ </rx-array-carriers></user-plane-configuration></config>"""
+_DELETE_PM_CARRIER = f"""<config xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
+ <user-plane-configuration xmlns="urn:o-ran:uplane-conf:1.0" xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0">
+  <rx-array-carriers nc:operation="delete"><name>{_PM_CARRIER}</name></rx-array-carriers>
+ </user-plane-configuration></config>"""
+
 
 def _as_list(node):
     if node is None:
@@ -46,7 +59,7 @@ def pm_module(ru_config, o1_adapter_src):
 def test_pm_activation_roundtrip(ru_config, mock_ru_ssh_manager, pm_module):
     """Default activation lands the rx-window counters in the RU running config."""
     try:
-        ru_config.set_oran_perf_measurement({"rx_window_interval": 30})
+        ru_config.configure_perf_measurement({"rx_window_interval": 30})
         pm = ru_config.get_perf_measurement_config().get("performance-measurement-objects", {})
         assert pm.get("rx-window-measurement-interval") == "30"
         assert pm.get("notification-interval") == "60"
@@ -87,7 +100,7 @@ def test_pm_activation_roundtrip(ru_config, mock_ru_ssh_manager, pm_module):
 def test_pm_custom_object_subset(ru_config, mock_ru_ssh_manager, pm_module):
     """A caller-provided object subset is honoured verbatim."""
     try:
-        ru_config.set_oran_perf_measurement({"rx_window_objects": ["RX_TOTAL", "RX_LATE"]})
+        ru_config.configure_perf_measurement({"rx_window_objects": ["RX_TOTAL", "RX_LATE"]})
         pm = ru_config.get_perf_measurement_config().get("performance-measurement-objects", {})
         objects = {entry["measurement-object"] for entry in _as_list(pm.get("rx-window-measurement-objects"))}
         assert objects == {"RX_TOTAL", "RX_LATE"}
@@ -100,8 +113,13 @@ def test_pm_other_groups_roundtrip(ru_config, mock_ru_ssh_manager, pm_module):
     """The RU's schema takes the transceiver, tx and epe edits — transceiver
     per PORT_NUMBER, epe with the object-unit left to the O-RU — and activates them."""
     try:
-        ru_config.set_oran_perf_measurement(
-            {"transceiver_objects": ["RX_POWER"], "tx_objects": ["TX_TOTAL"], "epe_objects": ["TEMPERATURE"]}
+        ru_config.configure_perf_measurement(
+            {
+                "rx_window_objects": [],
+                "transceiver_objects": ["RX_POWER"],
+                "tx_objects": ["TX_TOTAL"],
+                "epe_objects": ["TEMPERATURE"],
+            }
         )
         pm = ru_config.get_perf_measurement_config().get("performance-measurement-objects", {})
         for list_name, name in (
@@ -118,13 +136,53 @@ def test_pm_other_groups_roundtrip(ru_config, mock_ru_ssh_manager, pm_module):
 
 
 @mark.timeout(60)
+def test_pm_measurement_groups_roundtrip(ru_config, mock_ru_ssh_manager, pm_module):
+    """The RU's schema takes the per-group edits, symbol-rssi on a carrier the test creates."""
+    mock_ru_ssh_manager.edit_config(target="running", config=_CREATE_PM_CARRIER)
+    carriers = [carrier["name"] for group, carrier in ru_config.get_array_carriers() if group == "rx-array-carriers"]
+    try:
+        active = ru_config.configure_perf_measurement(
+            {
+                "rx_window_objects": [],
+                "symbol_rssi_objects": ["ALL-UL-SYMBOLS"],
+                "symbol_rssi_period": 10,
+                "tssi_objects": ["TSSI-IQ-POWER-LEVEL"],
+                "rssi_objects": ["RSSI"],
+                "tx_antenna_objects": ["VSWR"],
+                "tx_antenna_object_unit": "CONNECTOR_BAND",
+                "tx_output_power_objects": ["TX-OUTPUT-POWER"],
+                "tx_output_power_report_info": ["AVERAGE"],
+                "ethernet_objects": ["IN-OCTETS", "OUT-OCTETS"],
+                "ethernet_interval": 120,
+            }
+        )
+        assert _PM_CARRIER in carriers and len(active) == 6
+        pm = ru_config.get_perf_measurement_config().get("performance-measurement-objects", {})
+        for group, names, unit in (
+            ("tssi", ["TSSI-IQ-POWER-LEVEL"], "CARRIER_ARRAY_ELEMENT"),
+            ("rssi", ["RSSI"], "CARRIER_ARRAY_ELEMENT"),
+            ("tx-antenna", ["VSWR"], "CONNECTOR_BAND"),
+            ("tx-output-power", ["TX-OUTPUT-POWER"], "TX-ARRAY-CARRIER"),
+            ("ethernet", ["IN-OCTETS", "OUT-OCTETS"], "ETH_INTERFACE"),
+        ):
+            entries = _as_list(pm.get(f"{group}-measurement-objects"))
+            assert {entry["measurement-object"] for entry in entries} == set(names), group
+            assert all(entry["active"] == "true" and entry["object-unit"] == unit for entry in entries), group
+        assert pm.get("ethernet-measurement-interval") == "120"
+        assert _as_list(pm["tx-output-power-measurement-objects"])[0]["report-info"] == "AVERAGE"
+        assert set(_as_list(pm["tssi-measurement-objects"])[0]["report-info"]) == {"MINIMUM", "MAXIMUM", "AVERAGE"}
+        per_carrier = _as_list(pm["symbol-rssi-measurement-objects"]["per-rx-array-carrier-configuration"])
+        assert {entry["rx-array-carrier"] for entry in per_carrier} == set(carriers)
+        assert all(entry["active"] == "true" and entry["period"] == "10" for entry in per_carrier)
+    finally:
+        mock_ru_ssh_manager.edit_config(target="running", config=_DELETE_PM)
+        mock_ru_ssh_manager.edit_config(target="running", config=_DELETE_PM_CARRIER)
+
+
+@mark.timeout(60)
 def test_pm_invalid_object_rejected(ru_config, pm_module):
     """An unknown measurement-object enum is rejected by the RU's schema."""
-    from ncclient.operations import RPCError
-    from pytest import raises
-
-    with raises(RPCError):
-        ru_config.set_oran_perf_measurement({"rx_window_objects": ["RX_BANANAS"]})
+    assert ru_config.configure_perf_measurement({"rx_window_objects": ["RX_BANANAS"]}) == {}
 
 
 @mark.timeout(60)
@@ -138,7 +196,7 @@ def test_pm_two_phase_sequencing(o1_adapter_src):
     sent = []
     controller.edit_config = lambda xml_request, description="": sent.append(xml_request)
 
-    controller.set_oran_perf_measurement({"rx_window_objects": ["RX_TOTAL"], "rx_window_interval": 30})
+    controller.configure_perf_measurement({"rx_window_objects": ["RX_TOTAL"], "rx_window_interval": 30})
 
     assert len(sent) == 2, "expected configure + activate edit-configs"
     configure, activate = sent
@@ -221,28 +279,86 @@ def test_configure_perf_measurement_all_unsupported(o1_adapter_src):
 
 
 @mark.timeout(60)
-def test_configure_perf_measurement_propagates_non_object_error(o1_adapter_src):
-    """An rpc-error that names no configured object is not an object-support
-    problem — it propagates instead of spinning on object drops."""
+def test_rejected_group_does_not_stop_the_others(o1_adapter_src):
+    """A group rejected without naming an object does not stop the groups after it."""
+    from ru_config import RuConfig
+
+    _ = o1_adapter_src
+    controller = RuConfig(None, "running")
+
+    def _reject_transceiver(xml_request, description=""):  # noqa: ARG001
+        if "transceiver-measurement-objects" in xml_request:
+            raise _StubRpcError("report-info not supported")
+
+    controller.edit_config = _reject_transceiver
+    pm_config = {
+        "rx_window_objects": ["RX_ON_TIME"],
+        "transceiver_objects": ["RX_POWER"],
+        "tssi_objects": ["TSSI-IQ-POWER-LEVEL"],
+        "rssi_objects": ["RSSI"],
+    }
+    assert controller.configure_perf_measurement(pm_config) == {
+        "rx_window_objects": ["RX_ON_TIME"],
+        "tssi_objects": ["TSSI-IQ-POWER-LEVEL"],
+        "rssi_objects": ["RSSI"],
+    }
+    assert controller.pm_skipped == ["transceiver_objects"]
+
+
+@mark.timeout(60)
+def test_measurement_group_rejection_skips_that_group(o1_adapter_src, caplog, rpc_error):
+    """A group rejected without naming an object is skipped, a held lock propagates."""
     from ncclient.operations import RPCError
     from pytest import raises
     from ru_config import RuConfig
 
     _ = o1_adapter_src
     controller = RuConfig(None, "running")
+    sent = []
 
-    def _deny(xml_request, description=""):  # noqa: ARG001
-        raise _StubRpcError("access-denied by NACM")
+    def _reject_tssi(xml_request, description=""):  # noqa: ARG001
+        if "tssi-measurement-objects" in xml_request:
+            raise _StubRpcError("invalid-value")
+        sent.append(xml_request)
 
-    controller.edit_config = _deny
+    controller.edit_config = _reject_tssi
+    pm_config = {"rx_window_objects": ["RX_ON_TIME"], "tssi_objects": ["TSSI-IQ-POWER-LEVEL"], "rssi_objects": ["RSSI"]}
+    with caplog.at_level(logging.WARNING):
+        active = controller.configure_perf_measurement(pm_config)
+    assert active == {"rx_window_objects": ["RX_ON_TIME"], "rssi_objects": ["RSSI"]}
+    assert len(sent) == 4, "configure + activate for rx-window and for rssi"
+    assert "rx-window-measurement-objects" in sent[0] and "rssi-measurement-objects" in sent[2]
+    assert "O-RU rejected tssi PM measurement object(s) ['TSSI-IQ-POWER-LEVEL']; group skipped" in caplog.text
+
+    def _locked(xml_request, description=""):  # noqa: ARG001
+        if "tssi-measurement-objects" in xml_request:
+            raise rpc_error("lock-denied")
+
+    controller.edit_config = _locked
     with raises(RPCError):
-        controller.configure_perf_measurement({"rx_window_objects": ["RX_ON_TIME"]})
+        controller.configure_perf_measurement(pm_config)
+
+
+@mark.timeout(60)
+def test_measurement_group_drops_the_rejected_object(o1_adapter_src):
+    """A group drops the object its rpc-error names and keeps the rest."""
+    from ru_config import RuConfig
+
+    _ = o1_adapter_src
+    controller = RuConfig(None, "running")
+    controller.edit_config = _reject_objects(["OUT-OCTETS"])
+
+    active = controller.configure_perf_measurement(
+        {"rx_window_objects": [], "ethernet_objects": ["IN-OCTETS", "OUT-OCTETS"]}
+    )
+    assert active == {"ethernet_objects": ["IN-OCTETS"]}
 
 
 @mark.timeout(60)
 def test_pm_all_groups_two_phase(o1_adapter_src):
-    """transceiver, tx and epe objects ride the same two-phase edit as the
-    rx-window ones; a group's interval is written only when it has objects."""
+    """transceiver, tx and epe objects get a two-phase edit each, with the content
+    the shared edit had; a group's interval is written only when it has objects,
+    60 when omitted."""
     from xml.etree import ElementTree as ET
 
     from ru_config import RuConfig
@@ -252,30 +368,96 @@ def test_pm_all_groups_two_phase(o1_adapter_src):
     sent = []
     controller.edit_config = lambda xml_request, description="": sent.append(xml_request)
 
-    controller.set_oran_perf_measurement(
+    controller.configure_perf_measurement(
         {
             "rx_window_objects": [],
             "transceiver_objects": ["RX_POWER", "TEMPERATURE"],
             "tx_objects": ["TX_TOTAL"],
             "epe_objects": ["TEMPERATURE"],
             "tx_interval": 30,
+            "notification_interval": 30,
         }
     )
 
+    assert len(sent) == 6
+    for xml_request in sent:
+        ET.fromstring(xml_request)
+    (transceiver, transceiver_on), (tx, tx_on), (epe, epe_on) = sent[0:2], sent[2:4], sent[4:6]
+    assert not any("rx-window" in xml_request for xml_request in sent)
+    assert "<transceiver-measurement-interval>60</transceiver-measurement-interval>" in transceiver
+    assert transceiver.count("<object-unit>PORT_NUMBER</object-unit>") == 2
+    assert transceiver.count("<transceiver-measurement-objects>") == 2
+    assert "<tx-measurement-interval>30</tx-measurement-interval>" in tx and "<object-unit>RU</object-unit>" in tx
+    assert "<epe-measurement-interval>60</epe-measurement-interval>" in epe and "object-unit" not in epe
+    assert epe.count("<epe-measurement-objects>") == 1
+    for activate, count in ((transceiver_on, 2), (tx_on, 1), (epe_on, 1)):
+        assert activate.count("<active>true</active>") == count
+        assert "report-info" not in activate and "object-unit" not in activate
+
+
+@mark.timeout(60)
+def test_symbol_rssi_per_rx_array_carrier(o1_adapter_src, caplog):
+    """symbol-rssi is written and activated per rx-array-carrier, and skipped
+    while the O-RU has none."""
+    from ru_config import RuConfig
+
+    _ = o1_adapter_src
+    controller = RuConfig(None, "running")
+    sent = []
+    controller.edit_config = lambda xml_request, description="": sent.append(xml_request)
+    controller.get_array_carriers = lambda: [
+        ("tx-array-carriers", {"name": "Tx-Array-Carrier-00"}),
+        ("rx-array-carriers", {"name": "Rx-Array-Carrier-00"}),
+        ("rx-array-carriers", {"name": "Rx-Array-Carrier-01"}),
+    ]
+    pm_config = {"rx_window_objects": [], "symbol_rssi_objects": ["ALL-UL-SYMBOLS"], "symbol_rssi_period": 10}
+    assert controller.configure_perf_measurement(pm_config) == {"symbol_rssi_objects": ["ALL-UL-SYMBOLS"]}
     configure, activate = sent
-    ET.fromstring(configure)
-    ET.fromstring(activate)
-    assert "rx-window" not in configure
-    assert "<transceiver-measurement-interval>60</transceiver-measurement-interval>" in configure
-    assert "<tx-measurement-interval>30</tx-measurement-interval>" in configure
-    assert "<epe-measurement-interval>60</epe-measurement-interval>" in configure
-    assert configure.count("<object-unit>PORT_NUMBER</object-unit>") == 2
-    assert configure.count("<transceiver-measurement-objects>") == 2
-    assert configure.count("<epe-measurement-objects>") == 1
-    for group in ("transceiver", "tx", "epe"):
-        assert f"<{group}-measurement-objects>" in activate
-    assert activate.count("<active>true</active>") == 4
-    assert "report-info" not in activate and "object-unit" not in activate
+    assert configure.count("<per-rx-array-carrier-configuration>") == 2 and "Tx-Array-Carrier" not in configure
+    assert configure.count("<period>10</period>") == 2 and configure.count("<active>false</active>") == 2
+    assert "<object-unit>RX-ARRAY-CARRIER</object-unit>" in configure
+    assert activate.count("<active>true</active>") == 2 and "period" not in activate
+
+    sent.clear()
+    controller.get_array_carriers = lambda: []
+    with caplog.at_level(logging.INFO):
+        assert controller.configure_perf_measurement(pm_config) == {}
+    assert controller.pm_skipped == ["symbol_rssi_objects"]
+    assert not sent and "No rx-array-carriers read" in caplog.text
+
+
+@mark.timeout(60)
+def test_measurement_groups_render_object_unit_and_report_info(o1_adapter_src):
+    """A new group writes its first preferred object-unit, the report-info pm_config
+    names or the client's, and the notification interval when its own is omitted."""
+    from xml.etree import ElementTree as ET
+
+    from ru_config import RuConfig
+
+    _ = o1_adapter_src
+    controller = RuConfig(None, "running")
+    sent = []
+    controller.edit_config = lambda xml_request, description="": sent.append(xml_request)
+    controller.configure_perf_measurement(
+        {
+            "rx_window_objects": [],
+            "tx_output_power_objects": ["TX-OUTPUT-POWER"],
+            "tx_output_power_object_unit": ["CONNECTOR", "TX-ARRAY-CARRIER"],
+            "pim_objects": ["PIM_LEVEL", "PIM_CANCELLED"],
+            "pim_report_info": ["AVERAGE"],
+            "pim_interval": 300,
+            "notification_interval": 120,
+        }
+    )
+    assert len(sent) == 4
+    for xml_request in sent:
+        ET.fromstring(xml_request)
+    power, _, pim, _ = sent
+    assert "<object-unit>CONNECTOR</object-unit>" in power and power.count("<report-info>") == 3
+    assert "<tx-output-power-measurement-interval>120</tx-output-power-measurement-interval>" in power
+    assert "<pim-measurement-interval>300</pim-measurement-interval>" in pim
+    assert pim.count("<object-unit>CARRIER_ARRAY_ELEMENT</object-unit>") == 2
+    assert pim.count("<report-info>AVERAGE</report-info>") == 2 and "MINIMUM" not in pim
 
 
 @mark.timeout(60)
@@ -381,4 +563,5 @@ def test_bridge_converges_on_the_accepted_objects(o1_adapter_src):
     assert bridge.pm_config["tx_objects"] == ["TX_TOTAL"]
     assert bridge.pm_config["epe_objects"] == ["TEMPERATURE", "POWER"]
     assert len(bridge.pm_config["rx_window_objects"]) == 8
-    assert len(sent) == 2 and "TX_BIAS_COUNT" not in sent[-1]
+    assert len(sent) == 8, "configure + activate per group"
+    assert "TX_BIAS_COUNT" not in "".join(sent)

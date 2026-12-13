@@ -174,7 +174,7 @@ def test_hybrid_odu_skips_pm_and_sync_writes(o1_adapter_src, caplog):
     skips = _skip_lines(caplog)
     assert len(skips) == 1
     assert skips[0].getMessage().startswith(
-        "ORAN Performance measurements: o-ran-performance-management is not writable for role hybrid-odu"
+        "ORAN Performance measurements (rx-window): o-ran-performance-management is not writable for role hybrid-odu"
     )
 
     caplog.clear()
@@ -346,22 +346,21 @@ def test_pm_write_gated_on_hybrid_odu_account(hybrid_odu_client, sudo_client_on_
     interval = int(before.get("rx-window-measurement-interval", 60)) + 1
 
     with caplog.at_level(logging.INFO):
-        with raises(RPCError) as exc_info:
-            sudo_client_on_hybrid_odu_account.set_oran_perf_measurement({"rx_window_interval": interval})
-    assert exc_info.value.tag == "access-denied"
+        assert sudo_client_on_hybrid_odu_account.configure_perf_measurement({"rx_window_interval": interval}) == {}
+    assert sudo_client_on_hybrid_odu_account.pm_skipped == ["rx_window_objects"]
     denied = _denied_lines(caplog)
     assert len(denied) == 1
-    assert denied[0].getMessage().startswith("NACM denied ORAN Performance measurements for role sudo")
+    assert denied[0].getMessage().startswith("NACM denied ORAN Performance measurements (rx-window) for role sudo")
 
     caplog.clear()
     with caplog.at_level(logging.INFO):
-        assert hybrid_odu_client.set_oran_perf_measurement({"rx_window_interval": interval}) is False
         assert hybrid_odu_client.configure_perf_measurement({"rx_window_interval": interval}) == {}
     skips = _skip_lines(caplog)
-    assert len(skips) == 2
+    assert len(skips) == 1
     assert all(
         record.getMessage().startswith(
-            "ORAN Performance measurements: o-ran-performance-management is not writable for role hybrid-odu"
+            "ORAN Performance measurements (rx-window): "
+            "o-ran-performance-management is not writable for role hybrid-odu"
         )
         for record in skips
     )

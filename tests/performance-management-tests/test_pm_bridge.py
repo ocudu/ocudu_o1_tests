@@ -57,8 +57,23 @@ EPE_PAYLOAD = (
 )
 
 
+# The pm_config object-list keys of every group the client configures
+_PM_OBJECT_KEYS = tuple(
+    f"{prefix}_objects"
+    for prefix in (
+        "rx_window", "transceiver", "tx", "epe", "symbol_rssi", "tssi", "rssi", "tx_antenna", "tx_output_power",
+        "ethernet", "pim",
+    )
+)
+
+
 def _wrapped(payload):
     return NOTIFICATION_WRAPPER.format(payload=payload)
+
+
+def _objects(**groups):
+    """Every group's object list, empty unless given."""
+    return {**dict.fromkeys(_PM_OBJECT_KEYS, []), **groups}
 
 
 def _pm_setup(o1_adapter_src, jobs=None):  # noqa: ARG001 - fixture puts src on sys.path
@@ -185,6 +200,43 @@ def test_result_containers_are_named_by_their_tag(o1_adapter_src):
     assert parse_measurement_stats(_wrapped(payload)) == [
         {"name": "ru.transceiver-stats.RX_POWER.1.min.value", "value": -3.5},
         {"name": "ru.transceiver-stats.RX_POWER.1.max.value", "value": 2.25},
+    ]
+
+
+@mark.timeout(60)
+def test_interval_lists_stream_the_latest_interval(o1_adapter_src):
+    """Groups that list their results per interval stream the latest interval
+    only, whatever its position, so no name is emitted twice."""
+    from ru_pm_bridge import parse_measurement_stats
+
+    _ = o1_adapter_src
+
+    def interval(minute, body):
+        return f"<start-time>2026-01-01T10:0{minute}:00Z</start-time><end-time>2026-01-01T10:0{minute + 1}:00Z</end-time>{body}"
+
+    def ethernet(minute, count):
+        result = f"<ethernet-measurement-result><object-unit-id>eth0</object-unit-id><count>{count}</count></ethernet-measurement-result>"
+        return f"<ethernet-measurement-results>{interval(minute, result)}</ethernet-measurement-results>"
+
+    def pim(minute, value):
+        result = (
+            "<pim-measurement-result-carrier-array-element><rx-array-carrier>rxc0</rx-array-carrier>"
+            "<per-rx-array-element-index-result><rx-array>rx0</rx-array><rx-array-element>2</rx-array-element>"
+            f"<avg><value>{value}</value></avg></per-rx-array-element-index-result>"
+            "</pim-measurement-result-carrier-array-element>"
+        )
+        return f"<pim-measurement-result>{interval(minute, result)}</pim-measurement-result>"
+
+    payload = (
+        '<measurement-result-stats xmlns="urn:o-ran:performance-management:1.0">'
+        f"<ethernet-stats><measurement-object>IN-OCTETS</measurement-object>{ethernet(1, 110)}{ethernet(0, 100)}"
+        "</ethernet-stats>"
+        f"<pim-stats><measurement-object>PIM_LEVEL</measurement-object>{pim(0, -120.5)}{pim(1, -118.25)}</pim-stats>"
+        "</measurement-result-stats>"
+    )
+    assert parse_measurement_stats(_wrapped(payload)) == [
+        {"name": "ru.ethernet-stats.IN-OCTETS.ethernet-measurement-results.eth0", "value": 110},
+        {"name": "ru.pim-stats.PIM_LEVEL.pim-measurement-result.rxc0.rx0.2.avg.value", "value": -118.25},
     ]
 
 
@@ -420,6 +472,7 @@ def test_configure_remembers_the_converged_object_set(o1_adapter_src, caplog):
         get_perf_measurement_config=lambda operational=False: {},
         get_module_capabilities_map=lambda strict=False: {"o-ran-performance-management": {}},
         configure_perf_measurement=configure_perf_measurement,
+        pm_skipped=[],
     )
     with caplog.at_level(logging.INFO):
         bridge.configure(ru_config)
@@ -437,6 +490,53 @@ def test_configure_remembers_the_converged_object_set(o1_adapter_src, caplog):
     bridge.configure(ru_config)  # activates nothing this time
     assert requests_seen[1:] == [["RX_ON_TIME", "RX_LATE"], ["RX_ON_TIME", "RX_LATE"]]
     assert bridge.pm_config == converged, "an empty result changes nothing"
+
+
+@mark.timeout(60)
+def test_configure_remembers_the_converged_measurement_groups(o1_adapter_src):
+    """An object the O-RU named in a new group is not requested again."""
+    bridge, _ = _pm_setup(o1_adapter_src)
+    bridge.pm_config = {"rx_window_objects": ["RX_ON_TIME"], "ethernet_objects": ["IN-OCTETS", "OUT-OCTETS"]}
+    requests_seen = []
+
+    def configure_perf_measurement(config=None):
+        requests_seen.append(list(config.get("ethernet_objects", [])))
+        return {"rx_window_objects": ["RX_ON_TIME"], "ethernet_objects": ["IN-OCTETS"]}
+
+    ru_config = SimpleNamespace(
+        get_perf_measurement_config=lambda operational=False: {},
+        get_module_capabilities_map=lambda strict=False: {"o-ran-performance-management": {}},
+        configure_perf_measurement=configure_perf_measurement,
+        pm_skipped=[],
+    )
+    bridge.configure(ru_config)
+    bridge.configure(ru_config)
+    assert requests_seen == [["IN-OCTETS", "OUT-OCTETS"], ["IN-OCTETS"]]
+
+
+@mark.timeout(60)
+def test_skipped_group_is_requested_again(o1_adapter_src, rpc_error):
+    """A group skipped on resource-denied is requested on the next cycle."""
+    from ru_config import RuConfig
+
+    bridge, _ = _pm_setup(o1_adapter_src)
+    bridge.pm_config = {"rx_window_objects": ["RX_ON_TIME"], "tssi_objects": ["TSSI-IQ-POWER-LEVEL"]}
+    tssi_edits = []
+
+    def edit_config(xml_request, description=""):  # noqa: ARG001
+        if "tssi-measurement-objects" in xml_request:
+            tssi_edits.append(xml_request)
+            if len(tssi_edits) == 1:
+                raise rpc_error("resource-denied")
+
+    ru_config = RuConfig(None, "running")
+    ru_config.edit_config = edit_config
+    ru_config.get_perf_measurement_config = lambda operational=False: {}
+    ru_config.get_module_capabilities_map = lambda strict=False: {"o-ran-performance-management": {}}
+    bridge.configure(ru_config)
+    assert bridge.pm_config["tssi_objects"] == ["TSSI-IQ-POWER-LEVEL"]
+    bridge.configure(ru_config)
+    assert len(tssi_edits) == 3, "rejected once, then configured and activated"
 
 
 @mark.timeout(60)
@@ -595,13 +695,13 @@ def _capable_ru(data, requests_seen):
 
     def configure_perf_measurement(config=None):
         requests_seen.append(config)
-        groups = ("rx_window_objects", "transceiver_objects", "tx_objects", "epe_objects")
-        return {key: list(config[key]) for key in groups if (config or {}).get(key)}
+        return {key: list(config[key]) for key in _PM_OBJECT_KEYS if (config or {}).get(key)}
 
     return SimpleNamespace(
         get_module_capabilities_map=lambda strict=False: {"o-ran-performance-management": {}},
         get_perf_measurement_config=lambda operational=False: data if operational else {},
         configure_perf_measurement=configure_perf_measurement,
+        pm_skipped=[],
     )
 
 
@@ -692,6 +792,116 @@ def test_nothing_advertised_skips_the_write(o1_adapter_src, caplog):
         bridge.configure(_capable_ru(CAPABILITIES, seen))
     assert seen == []
     assert sum("advertises none of the requested measurement objects" in r.getMessage() for r in caplog.records) == 2
+
+
+GROUP_CAPABILITIES = {
+    "performance-measurement-objects": {
+        "measurement-capabilitites": {
+            "rx-window-objects": {"measurement-object": "RX_ON_TIME"},
+            # an older revision lists the objects only
+            "symbol-rssi-stats-objects": [{"measurement-object": "ALL-UL-SYMBOLS"}, {"measurement-object": "CONFIGURED-SYMBOLS"}],
+            "tssi-stats-objects": {"measurement-object": "TSSI-IQ-POWER-LEVEL", "report-info": ["AVERAGE"]},
+            "rssi-stats-objects": {"measurement-object": "RSSI", "report-info": ["AVERAGE"]},
+            "tx-antenna-stats-objects": {
+                "measurement-object": "VSWR",
+                "object-unit": "CONNECTOR_BAND",
+                "report-info": ["AVERAGE", "MAXIMUM", "FREQUENCY_TABLE"],
+            },
+            "tx-output-power-stats-objects": {
+                "measurement-object": "TX-OUTPUT-POWER",
+                "object-unit": ["CONNECTOR", "TX-ARRAY-CARRIER"],
+            },
+            "ethernet-objects": [{"measurement-object": "IN-OCTETS"}, {"measurement-object": "OUT-OCTETS"}],
+            "pim-stats-objects": [
+                {"measurement-object": "PIM_LEVEL", "object-unit": "ARRAY_ELEMENT"},
+                {"measurement-object": "PIM_CANCELLED", "object-unit": ["ARRAY_ELEMENT", "CARRIER_ARRAY_ELEMENT"]},
+            ],
+        }
+    }
+}
+
+
+@mark.timeout(60)
+def test_measurement_groups_are_requested_as_advertised(o1_adapter_src):
+    """The groups edited one by one follow the capabilities too: the first preferred
+    object-unit and the report-info the O-RU advertises, and ALL-UL-SYMBOLS
+    only for symbol-rssi."""
+    bridge, _ = _pm_setup(o1_adapter_src)
+    seen = []
+    bridge.configure(_capable_ru(GROUP_CAPABILITIES, seen))
+    assert seen == [
+        _objects(
+            rx_window_objects=["RX_ON_TIME"],
+            symbol_rssi_objects=["ALL-UL-SYMBOLS"],
+            tssi_objects=["TSSI-IQ-POWER-LEVEL"],
+            tssi_report_info=["AVERAGE"],
+            rssi_objects=["RSSI"],
+            rssi_report_info=["AVERAGE"],
+            tx_antenna_objects=["VSWR"],
+            tx_antenna_object_unit="CONNECTOR_BAND",
+            tx_antenna_report_info=["MAXIMUM", "AVERAGE"],
+            tx_output_power_objects=["TX-OUTPUT-POWER"],
+            ethernet_objects=["IN-OCTETS", "OUT-OCTETS"],
+            pim_objects=["PIM_CANCELLED"],
+        )
+    ]
+
+
+@mark.timeout(60)
+def test_report_info_advertised_by_every_object(o1_adapter_src):
+    """report-info is requested only when every object advertises it."""
+    bridge, _ = _pm_setup(o1_adapter_src)
+    capabilities = {
+        "performance-measurement-objects": {
+            "measurement-capabilitites": {
+                "pim-stats-objects": [
+                    {"measurement-object": "PIM_LEVEL", "report-info": ["MAXIMUM", "AVERAGE"]},
+                    {"measurement-object": "PIM_CANCELLED", "report-info": ["AVERAGE"]},
+                ],
+            }
+        }
+    }
+    seen = []
+    bridge.configure(_capable_ru(capabilities, seen))
+    assert seen[0]["pim_objects"] == ["PIM_LEVEL", "PIM_CANCELLED"]
+    assert seen[0]["pim_report_info"] == ["AVERAGE"]
+
+
+@mark.timeout(60)
+def test_profile_picks_object_unit_and_report_info(o1_adapter_src, caplog):
+    """The profile's object-unit preference and report-info replace the
+    client's, still narrowed to the advertised."""
+    bridge, _ = _pm_setup(o1_adapter_src)
+    bridge.pm_config = {
+        "tx_output_power_object_unit": ["TX-ARRAY-ELEMENT", "CONNECTOR"],
+        "pim_object_unit": "ARRAY_ELEMENT",
+        "tx_antenna_report_info": ["MAXIMUM"],
+        "rssi_report_info": ["MINIMUM", "MAXIMUM"],
+        "symbol_rssi_report_info": ["AVERAGE"],
+        "ethernet_objects": [],
+        "tssi_objects": ["TSSI-IQ-POWER-LEVEL", "TSSI-BANANAS"],
+    }
+    seen = []
+    with caplog.at_level(logging.INFO):
+        bridge.configure(_capable_ru(GROUP_CAPABILITIES, seen))
+    assert seen == [
+        _objects(
+            rx_window_objects=["RX_ON_TIME"],
+            symbol_rssi_objects=["ALL-UL-SYMBOLS"],
+            symbol_rssi_report_info=["AVERAGE"],
+            tssi_objects=["TSSI-IQ-POWER-LEVEL"],
+            tssi_report_info=["AVERAGE"],
+            rssi_report_info=["MINIMUM", "MAXIMUM"],
+            tx_antenna_objects=["VSWR"],
+            tx_antenna_object_unit="CONNECTOR_BAND",
+            tx_antenna_report_info=["MAXIMUM"],
+            tx_output_power_objects=["TX-OUTPUT-POWER"],
+            tx_output_power_object_unit="CONNECTOR",
+            pim_objects=["PIM_LEVEL", "PIM_CANCELLED"],
+            pim_object_unit="ARRAY_ELEMENT",
+        )
+    ]
+    assert any("not advertised by the O-RU" in r.getMessage() and "TSSI-BANANAS" in r.getMessage() for r in caplog.records)
 
 
 @mark.timeout(60)

@@ -439,15 +439,34 @@ def test_load_provision_config_checks_the_pm_section(tmp_path, o1_adapter_src):
     good = {"rx_window_objects": ["RX_ON_TIME", "RX_LATE"], "rx_window_interval": 60, "notification_interval": 60}
     assert load(good)["pm"] == good
     assert load({})["pm"] == {}
+    groups = {
+        "symbol_rssi_objects": ["ALL-UL-SYMBOLS"],
+        "symbol_rssi_period": 10,
+        "symbol_rssi_report_info": ["AVERAGE"],
+        "ethernet_objects": ["IN-OCTETS", "IN_UNICAST-PKTS"],
+        "tx_output_power_object_unit": ["CONNECTOR", "TX-ARRAY-CARRIER"],
+        "pim_object_unit": "ARRAY_ELEMENT",
+        "tssi_objects": [],
+    }
+    assert load(groups)["pm"] == groups
 
     for bad, message in (
         ({"rx_window_objects": "RX_ON_TIME"}, "list of object names"),
         ({"rx_window_objects": []}, "list of object names"),
         ({"rx_window_objects": ["rx on time"]}, "list of object names"),
+        # hyphens only in the names of the groups edited on their own
+        ({"epe_objects": ["TEMPER-ATURE"]}, "list of object names"),
         ({"rx_window_interval": 0}, "positive integer"),
         ({"notification_interval": "sixty"}, "positive integer"),
         ({"rx_window_interval": True}, "positive integer"),
         ({"rx_window_intervall": 60}, "unknown keys"),
+        # no choice of object-unit for rx-window or tssi, no report-info key for the older groups
+        ({"rx_window_object_unit": "EAXC_ID"}, "unknown keys"),
+        ({"tssi_object_unit": "CARRIER_ARRAY_ELEMENT"}, "unknown keys"),
+        ({"epe_report_info": ["AVERAGE"]}, "unknown keys"),
+        ({"symbol_rssi_period": 0}, "positive integer"),
+        ({"tssi_report_info": ["average"]}, "object-units or report-infos"),
+        ({"tssi_interval": 30}, "must not exceed"),
         ("RX_ON_TIME", "must be a mapping"),
         # a notification interval longer than the measurement interval makes
         # the O-RU batch earlier intervals into the multiple-* lists, which the
@@ -459,6 +478,9 @@ def test_load_provision_config_checks_the_pm_section(tmp_path, o1_adapter_src):
         with raises(ValueError, match=message):
             load(bad)
     assert load({"rx_window_interval": 60, "notification_interval": 30})["pm"]["notification_interval"] == 30
+    # the omitted intervals of the groups after epe follow the notification interval
+    intervals = {f"{prefix}_interval": 300 for prefix in ("rx_window", "transceiver", "tx", "epe")}
+    assert load({**intervals, "notification_interval": 300})["pm"]["notification_interval"] == 300
 
 
 @mark.timeout(60)
