@@ -59,6 +59,42 @@ def _wait_for(condition: Callable[[], Optional[object]], timeout: int = 120, int
     raise TimeoutError(f"Condition not met within {timeout} seconds: {last_error}")
 
 
+def _connect_ssh(host: str, port: int) -> manager.Manager:
+    """Open a NETCONF-over-SSH session as the test user."""
+    return manager.connect(
+        host=host,
+        port=port,
+        username=os.getenv("NETCONF_USERNAME", "o1test"),
+        password=os.getenv("NETCONF_PASSWORD", "o1test"),
+        hostkey_verify=False,
+        allow_agent=False,
+        look_for_keys=False,
+        timeout=10,
+    )
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_idle_timeout():
+    """Stop the netconf server and the mock RU from dropping idle sessions.
+
+    netopeer2 drops a session idle for idle-timeout (180 s by default), and a long run leaves the
+    session-scoped connections idle that long between the tests that use them.
+    """
+    config = """
+    <config xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
+      <netconf-server xmlns="urn:ietf:params:xml:ns:yang:ietf-netconf-server">
+        <listen><idle-timeout>0</idle-timeout></listen>
+      </netconf-server>
+    </config>"""
+    servers = (
+        (os.getenv("NETCONF_HOST", "ocudu-netconf"), int(os.getenv("NETCONF_PORT", "830"))),
+        (os.getenv("MOCK_RU_HOST", "ocudu-mock-ru"), int(os.getenv("MOCK_RU_SSH_PORT", "830"))),
+    )
+    for host, port in servers:
+        with _wait_for(lambda: _connect_ssh(host, port), timeout=120) as conn:
+            conn.edit_config(target="running", config=config)
+
+
 @pytest.fixture
 def wait_for():
     """Expose the polling helper to test modules."""
@@ -147,22 +183,8 @@ def netconf_manager():
     """Create a NETCONF manager connection with retries."""
     host = os.getenv("NETCONF_HOST", "ocudu-netconf")
     port = int(os.getenv("NETCONF_PORT", "830"))
-    username = os.getenv("NETCONF_USERNAME", "o1test")
-    password = os.getenv("NETCONF_PASSWORD", "o1test")
 
-    def _connect():
-        return manager.connect(
-            host=host,
-            port=port,
-            username=username,
-            password=password,
-            hostkey_verify=False,
-            allow_agent=False,
-            look_for_keys=False,
-            timeout=10,
-        )
-
-    conn = _wait_for(_connect, timeout=120)
+    conn = _wait_for(lambda: _connect_ssh(host, port), timeout=120)
     yield conn
     try:
         conn.close_session()
@@ -201,22 +223,8 @@ def mock_ru_ssh_manager():
     """Connect to the mock RU's NETCONF-over-SSH endpoint."""
     host = os.getenv("MOCK_RU_HOST", "ocudu-mock-ru")
     port = int(os.getenv("MOCK_RU_SSH_PORT", "830"))
-    username = os.getenv("NETCONF_USERNAME", "o1test")
-    password = os.getenv("NETCONF_PASSWORD", "o1test")
 
-    def _connect():
-        return manager.connect(
-            host=host,
-            port=port,
-            username=username,
-            password=password,
-            hostkey_verify=False,
-            allow_agent=False,
-            look_for_keys=False,
-            timeout=10,
-        )
-
-    conn = _wait_for(_connect, timeout=120)
+    conn = _wait_for(lambda: _connect_ssh(host, port), timeout=120)
     yield conn
     conn.close_session()
 
