@@ -635,16 +635,7 @@ def fresh_ru_manager():
     create-subscription puts a session into notification mode, so subscription
     tests must never share the session-scoped managers.
     """
-    conn = manager.connect(
-        host=os.getenv("MOCK_RU_HOST", "ocudu-mock-ru"),
-        port=int(os.getenv("MOCK_RU_SSH_PORT", "830")),
-        username=os.getenv("NETCONF_USERNAME", "o1test"),
-        password=os.getenv("NETCONF_PASSWORD", "o1test"),
-        hostkey_verify=False,
-        allow_agent=False,
-        look_for_keys=False,
-        timeout=10,
-    )
+    conn = _connect_ssh(os.getenv("MOCK_RU_HOST", "ocudu-mock-ru"), int(os.getenv("MOCK_RU_SSH_PORT", "830")))
     yield conn
     try:
         conn.close_session()
