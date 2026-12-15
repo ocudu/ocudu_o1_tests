@@ -7,6 +7,8 @@ pytest-timeout==2.4.0
 PyYAML==6.0.3
 requests==2.34.2
 ncclient==0.7.1
+# Pulled in by ncclient; pinned because test_netconf_hostkey.py drives it (and its cryptography) directly.
+paramiko==5.0.0
 # In-process deps of the adapter's ru_config (M-plane client tests).
 xmltodict==0.13.0
 Jinja2>=3.1.2

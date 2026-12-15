@@ -10,9 +10,9 @@ x-netconf-client-env: &netconf_client_env
 
 services:
 
-  # The netconf-server's SSH host key and the known_hosts the o1 adapter verifies it
-  # against, generated once per volume. Root, because the fresh volume is root-owned;
-  # the key is handed to the netconf image's user (1000).
+  # The netconf-server's SSH host key and the known_hosts the o1 adapter and
+  # test_netconf_hostkey.py verify it against, generated once per volume. Root, because the
+  # fresh volume is root-owned; the key is handed to the netconf image's user (1000).
   netconf_hostkey:
     image: ${NETCONF_IMAGE_REPO}:${NETCONF_COMMIT}
     build:
@@ -25,7 +25,8 @@ services:
         set -e;
         [ -f /keys/ssh_host_ed25519_key ] || ssh-keygen -q -t ed25519 -N '' -f /keys/ssh_host_ed25519_key;
         chown 1000:1000 /keys/ssh_host_ed25519_key; chmod 0600 /keys/ssh_host_ed25519_key;
-        printf '[172.21.0.14]:830 %s\n' "$$(cut -d' ' -f1,2 /keys/ssh_host_ed25519_key.pub)" > /keys/known_hosts
+        for host in 172.21.0.14 ocudu-netconf; do
+        printf '[%s]:830 %s\n' $$host "$$(cut -d' ' -f1,2 /keys/ssh_host_ed25519_key.pub)"; done > /keys/known_hosts
     volumes:
       - netconf-ssh:/keys
 
@@ -288,6 +289,7 @@ services:
       CI_COMMIT_SHA: ${CI_COMMIT_SHA:-}
       CI_JOB_URL: ${CI_JOB_URL:-}
       CURRENT_CONFIG_NAME: ${CURRENT_CONFIG_NAME:-bundled}
+      NETCONF_KNOWN_HOSTS: /etc/netconf-ssh/known_hosts
       PYTEST_ADDOPTS: ${PYTEST_ADDOPTS:--vv test_o1_adapter_gnb.py}
     volumes:
       - shared-data:/tmp
@@ -296,6 +298,7 @@ services:
       # same named volume; the test fixture connects via mTLS using these.
       - netconf-tls-certs:/etc/netconf-tls-client:ro
       - mock-ru-tls-certs:/etc/mock-ru-tls-client:ro
+      - netconf-ssh:/etc/netconf-ssh:ro
       # The adapter sources, for in-process M-plane client tests (ru_config).
       - ./ocudu_elements/ocudu_o1_adapter:/opt/o1_adapter:ro
       # The netconf YANG, to check the adapter's hand-kept leaf tables against it.

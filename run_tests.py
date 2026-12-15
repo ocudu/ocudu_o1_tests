@@ -138,7 +138,7 @@ def main() -> int:
         netconf_args += " --enable-tls"
         env["NETCONF_ARGS"] = netconf_args
         env["CURRENT_CONFIG_NAME"] = label
-        test_files = f"test_o1_adapter_{profile}.py"
+        test_files = f"test_o1_adapter_{profile}.py test_netconf_hostkey.py"
         if profile == "du":
             # The O-RU configuration-management suite (the direct M-plane
             # client, ru_config), the resident session, supervision loop
