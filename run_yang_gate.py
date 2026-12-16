@@ -35,7 +35,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-PROFILES = ("gnb", "cu", "cucp", "cuup", "du")
+from run_tests import PROFILES, component_commit
 
 
 def main() -> int:
@@ -57,11 +57,9 @@ def main() -> int:
     compose = ["docker", "compose", "-f", str(compose_file), "--profile", "yang-gate"]
     down_cmd = compose + ["down", "--volumes", "--remove-orphans"]
 
-    netconf_sha = subprocess.check_output(
-        ["git", "-C", str(compose_dir / "ocudu_elements" / "ocudu_netconf"),
-         "rev-parse", "HEAD"],
-        text=True,
-    ).strip()
+    netconf_sha = component_commit("NETCONF", compose_dir / "ocudu_elements" / "ocudu_netconf")
+    print(f"ocudu_o1_tests: {component_commit('O1_TESTS', compose_dir)}")
+    print(f"ocudu_netconf:  {netconf_sha}", flush=True)
 
     base_env = os.environ.copy()
     base_env.setdefault(

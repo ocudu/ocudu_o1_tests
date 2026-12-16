@@ -28,6 +28,21 @@ from xml.etree import ElementTree as ET
 PROFILES = ("gnb", "cu", "cucp", "cuup", "du")
 
 
+def component_commit(name: str, submodule: Path) -> str:
+    """
+    Commit of the component under test: of the checkout ``<name>_DIR`` points to, else of
+    the submodule. The o1_integration image has no git metadata and records its own commit
+    and those of its submodules in ``<name>_PINNED_COMMIT``.
+    """
+    directory = os.environ.get(f"{name}_DIR")
+    pinned = os.environ.get(f"{name}_PINNED_COMMIT")
+    if pinned and not directory:
+        return pinned
+    return subprocess.check_output(
+        ["git", "-C", directory or str(submodule), "rev-parse", "HEAD"], text=True
+    ).strip()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", choices=PROFILES)
@@ -79,16 +94,8 @@ def main() -> int:
         "--remove-orphans",
     ]
 
-    netconf_sha = subprocess.check_output(
-        ["git", "-C", str(compose_dir / "ocudu_elements" / "ocudu_netconf"),
-         "rev-parse", "HEAD"],
-        text=True,
-    ).strip()
-    adapter_sha = subprocess.check_output(
-        ["git", "-C", str(compose_dir / "ocudu_elements" / "ocudu_o1_adapter"),
-         "rev-parse", "HEAD"],
-        text=True,
-    ).strip()
+    netconf_sha = component_commit("NETCONF", compose_dir / "ocudu_elements" / "ocudu_netconf")
+    adapter_sha = component_commit("O1_ADAPTER", compose_dir / "ocudu_elements" / "ocudu_o1_adapter")
 
     base_env = os.environ.copy()
     base_env.setdefault("O1_ADAPTER_WS_HOST", "ocudu-mock-gnb")
@@ -117,6 +124,11 @@ def main() -> int:
             base_env["OCUDU_COMMIT"] = namespace.rsplit("ocudu-", 1)[-1].strip()
     except subprocess.CalledProcessError:
         pass
+
+    print(f"ocudu_o1_tests:   {component_commit('O1_TESTS', compose_dir)}")
+    print(f"ocudu_netconf:    {netconf_sha}")
+    print(f"ocudu_o1_adapter: {adapter_sha}")
+    print(f"ocudu:            {base_env['OCUDU_COMMIT'] or 'unknown'}", flush=True)
 
     results_dir = os.environ.get("O1_TEST_RESULTS_DIR")
     if results_dir:

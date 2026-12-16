@@ -67,6 +67,33 @@ After the run, `log/` contains, per iteration, the JUnit report `out_<profile>_<
 See [`ocudu_elements/ocudu_netconf/README.md`](ocudu_elements/ocudu_netconf/README.md) for the netconf container's `--enable-tls` flag, the dual-mode cert dir behavior, and the `cert-to-name` mapping that turns a client cert's CN into the NETCONF username.
 
 
+# Run the tests from another repository
+
+The image `o1_integration` holds these tests, the mocks and the two submodules. A job of `ocudu_o1_adapter` or
+`ocudu_netconf` runs it on its own checkout, also on merge requests from forks:
+
+```yaml
+o1 integration tests:
+  extends: .docker compose # from .gitlab/ci-shared/docker.yml of ocudu/ocudu, starts the docker daemon
+  image: registry.gitlab.com/ocudu/ocudu_elements/ocudu_oran_apps/ocudu_o1_tests/o1_integration:${O1_TESTS_VERSION}
+  variables:
+    O1_TESTS_VERSION: latest
+    O1_ADAPTER_DIR: ${CI_PROJECT_DIR}
+  script:
+    - run_tests.py cuup
+```
+
+`O1_ADAPTER_DIR` and `NETCONF_DIR` are absolute paths to the checkout to test; a component without one comes from the
+submodule in the image. With `NETCONF_DIR`, `NETCONF_IMAGE_REPO` names the registry repository that holds the netconf
+image of that commit; compose builds the image if it is not there.
+
+Each push to `main` publishes a version of the image, for example `20261216_3df9e6e7` (date and commit), and `latest` is
+the newest one. To stay on a version, set `O1_TESTS_VERSION` in the job, or in the CI/CD settings of the project to change it
+for all merge requests at once. Merge requests here publish the image tagged with the commit of their pipeline: the
+merged-result commit, not the head of the branch. The log of the `o1_integration image` job shows it. Each run prints the
+commits it tests.
+
+
 # Seeding netconf from a gNB config
 
 `tests/configuration-management-tests/test_seed_roundtrip.py` (part of the `du` job) converts each YAML config under

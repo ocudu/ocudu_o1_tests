@@ -54,6 +54,7 @@ stages:
       paths:
         - .gitlab-ci.yml
         - docker-compose.yml
+        - run_tests.py
         - run_yang_gate.py
         - mocks/odl_yang_gate/**/*
         - ocudu_elements/ocudu_netconf
@@ -150,6 +151,43 @@ odl yang compatibility:
     - apk add --no-cache git python3
     - *checkout_upstream_component
     - python3 run_yang_gate.py "$PROFILE"
+
+# The tests as a container, which ocudu_o1_adapter and ocudu_netconf run on their own checkout.
+# Tagged with the commit. Once its tests have passed and it is on main, it also gets its version and `latest`.
+o1_integration image:
+  extends: .docker-builder
+  stage: ci
+  retry: 2
+  rules:
+    - if: $ON_MR
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "dev"
+  variables:
+    GIT_SUBMODULE_STRATEGY: recursive
+    NAME: o1_integration
+    VERSION: ${CI_COMMIT_SHA}
+    MODE: publish
+    CONTAINER_SECURITY_ANALYSIS_SKIP: "true"
+  before_script:
+    - NETCONF_PINNED_COMMIT="$(git rev-parse HEAD:ocudu_elements/ocudu_netconf)"
+    - O1_ADAPTER_PINNED_COMMIT="$(git rev-parse HEAD:ocudu_elements/ocudu_o1_adapter)"
+    - export BUILD_ARGS="O1_TESTS_PINNED_COMMIT=${CI_COMMIT_SHA};NETCONF_PINNED_COMMIT=${NETCONF_PINNED_COMMIT};O1_ADAPTER_PINNED_COMMIT=${O1_ADAPTER_PINNED_COMMIT}"
+
+o1_integration image release:
+  extends: .docker manifest
+  stage: ci
+  retry: 2
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"
+  variables:
+    NAME: o1_integration
+    GIT_STRATEGY: fetch
+  script:
+    - |
+      RELEASE_VERSION="$(git show -s --date=format:%Y%m%d --format=%cd ${CI_COMMIT_SHA})_${CI_COMMIT_SHORT_SHA}"
+      for TAG in "${RELEASE_VERSION}" latest; do
+        docker manifest create ${REGISTRY_URI}/${NAME}:${TAG} --amend ${REGISTRY_URI}/${NAME}:${CI_COMMIT_SHA}
+        docker manifest push ${REGISTRY_URI}/${NAME}:${TAG}
+      done
 
 update submodule pointer:
   stage: compose
