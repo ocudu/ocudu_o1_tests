@@ -524,7 +524,7 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
           </ocudu_nrcelldu_pdsch_extensions>
           <ocudu_nrcelldu_pucch_extensions>
             <sr_period_ms>20</sr_period_ms>
-            <min_k1>2</min_k1>
+            <min_k1>4</min_k1>
             <p0_nominal>-90</p0_nominal>
             <pucch_resource_common>11</pucch_resource_common>
             <formats>f1_and_f2</formats>

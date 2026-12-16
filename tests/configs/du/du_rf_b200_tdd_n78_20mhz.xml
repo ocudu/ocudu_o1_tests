@@ -132,7 +132,7 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
           <ocudu_nrcelldu_prach_extensions>
             <prach_config_index>159</prach_config_index>
             <prach_root_sequence_index>1</prach_root_sequence_index>
-            <zero_correlation_zone>1</zero_correlation_zone>
+            <zero_correlation_zone>0</zero_correlation_zone>
             <fixed_msg3_mcs>4</fixed_msg3_mcs>
             <max_msg3_harq_retx>3</max_msg3_harq_retx>
             <total_nof_ra_preambles>56</total_nof_ra_preambles>

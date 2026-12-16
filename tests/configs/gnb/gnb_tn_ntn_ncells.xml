@@ -545,8 +545,8 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
         <nRTAC>7</nRTAC>
         <arfcnDL>640000</arfcnDL>
         <arfcnUL>640000</arfcnUL>
-        <bSChannelBwDL>100</bSChannelBwDL>
-        <bSChannelBwUL>100</bSChannelBwUL>
+        <bSChannelBwDL>20</bSChannelBwDL>
+        <bSChannelBwUL>20</bSChannelBwUL>
         <rimRSMonitoringStartTime>1970-01-01T00:00:00Z</rimRSMonitoringStartTime>
         <rimRSMonitoringStopTime>1970-01-01T00:00:00Z</rimRSMonitoringStopTime>
         <rimRSMonitoringWindowDuration>1</rimRSMonitoringWindowDuration>
@@ -613,7 +613,7 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
             </ocudu_nrcelldu_pdsch_extensions>
             <ocudu_nrcelldu_pucch_extensions>
               <sr_period_ms>20</sr_period_ms>
-              <min_k1>2</min_k1>
+              <min_k1>4</min_k1>
               <p0_nominal>-90</p0_nominal>
               <pucch_resource_common>11</pucch_resource_common>
               <formats>f1_and_f2</formats>
@@ -659,6 +659,17 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
             </ocudu_nrcelldu_mac_cell_group_extensions>
             <ocudu_nrcelldu_sib_extensions>
               <si_window_length>160</si_window_length>
+              <si_sched_info>
+                <id>0</id>
+                <si_period>64</si_period>
+                <sib_mapping>2</sib_mapping>
+              </si_sched_info>
+              <si_sched_info>
+                <id>1</id>
+                <si_period>64</si_period>
+                <sib_mapping>19</sib_mapping>
+                <si_window_position>2</si_window_position>
+              </si_sched_info>
               <t300>1000</t300>
               <t301>1000</t301>
               <t310>1000</t310>
@@ -762,8 +773,8 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
         <nRTAC>7</nRTAC>
         <arfcnDL>640000</arfcnDL>
         <arfcnUL>640000</arfcnUL>
-        <bSChannelBwDL>100</bSChannelBwDL>
-        <bSChannelBwUL>100</bSChannelBwUL>
+        <bSChannelBwDL>20</bSChannelBwDL>
+        <bSChannelBwUL>20</bSChannelBwUL>
         <ssbFrequency>3000000</ssbFrequency>
         <ssbPeriodicity>10</ssbPeriodicity>
         <ssbSubCarrierSpacing>30</ssbSubCarrierSpacing>
