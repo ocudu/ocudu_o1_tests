@@ -65,14 +65,15 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
         </localAddress>
         <!-- no remoteAddress: the N3/NG-U peer (UPF) is provided by the core via signaling -->
         <ocudu_ep_ngu_extensions xmlns="urn:ocudu-gnbcuupfunction-extension:1.0">
-          <no_core>false</no_core>
+          <no_core>true</no_core>
           <gtpu>
-            <queue_size>2046</queue_size>
-            <batch_size>256</batch_size>
-            <reordering_timer>0</reordering_timer>
-            <rate_limiter_period>100</rate_limiter_period>
-            <teid_release_linger_time>100</teid_release_linger_time>
-            <ignore_ue_ambr>true</ignore_ue_ambr>
+            <queue_size>4096</queue_size>
+            <batch_size>128</batch_size>
+            <global_rate_limiter>1000000000</global_rate_limiter>
+            <reordering_timer>10</reordering_timer>
+            <rate_limiter_period>50</rate_limiter_period>
+            <teid_release_linger_time>200</teid_release_linger_time>
+            <ignore_ue_ambr>false</ignore_ue_ambr>
           </gtpu>
         </ocudu_ep_ngu_extensions>
       </attributes>
@@ -121,7 +122,7 @@ SPDX-License-Identifier: BSD-3-Clause-Open-MPI
         </main_pool>
       </ocudu_expert_execution_extensions>
 
-      <warn_on_drop>false</warn_on_drop>
+      <warn_on_drop>true</warn_on_drop>
       <ocudu_log_extensions>
         <filename>/tmp/cuup.log</filename>
         <all_level>warning</all_level>

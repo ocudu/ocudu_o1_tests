@@ -496,6 +496,27 @@ def assert_qos_srbs_rendered(netconf_manager):
     return _assert
 
 
+@pytest.fixture()
+def assert_cu_up_ngu_rendered(netconf_manager):
+    """Return a callable that checks cu_up.warn_on_drop and the NG-U no_core and gtpu against the running datastore."""
+
+    def _assert(config: dict) -> None:
+        root = ET.fromstring(netconf_manager.get_config(source="running").data_xml)
+        extensions = {
+            name: _yaml_tree(element)
+            for element in root.iter()
+            if (name := _localname(element.tag)) in ("ocudu_gnbcuupfunction_extensions", "ocudu_ep_ngu_extensions")
+        }
+        warn_on_drop = extensions.get("ocudu_gnbcuupfunction_extensions", {}).get("warn_on_drop")
+        cu_up = config["cu_up"]
+        ngu = {key: value for key, value in cu_up.get("ngu", {}).items() if key in ("no_core", "gtpu")}
+
+        assert cu_up.get("warn_on_drop") == warn_on_drop, "rendered cu_up.warn_on_drop differs from NETCONF"
+        assert ngu == extensions.get("ocudu_ep_ngu_extensions", {}), "rendered cu_up.ngu differs from NETCONF"
+
+    return _assert
+
+
 _SMO_PAYLOAD_ROOT = "/opt/mock-smo/payloads"
 
 

@@ -11,7 +11,9 @@ logger = logging.getLogger(__name__)
 
 
 @mark.timeout(180)
-def test_initial_configuration_written(config_path: Path, load_config, assert_qos_srbs_rendered, running_main_pool):
+def test_initial_configuration_written(
+    config_path: Path, load_config, assert_qos_srbs_rendered, assert_cu_up_ngu_rendered, running_main_pool
+):
     logger.info("Ensure the adapter writes the initial CU-UP configuration file.")
     config = load_config()
     assert "cu_up" in config, "cu_up section not found in config"
@@ -29,15 +31,13 @@ def test_initial_configuration_written(config_path: Path, load_config, assert_qo
             "e2sm_kpm_enabled": True,
         }
     assert_qos_srbs_rendered(config)
+    assert_cu_up_ngu_rendered(config)
     assert "nof_segments" in config.get("buffer_pool", {}), "nof_segments missing under buffer_pool"
     main_pool = config.get("expert_execution", {}).get("threads", {}).get("main_pool")
     assert main_pool, "main_pool missing under expert_execution.threads"
     assert {key: str(value) for key, value in main_pool.items()} == running_main_pool, (
         "main_pool differs from the running config"
     )
-    assert "warn_on_drop" in config["cu_up"], "warn_on_drop missing under cu_up"
-    assert "no_core" in config["cu_up"]["ngu"], "no_core missing under cu_up.ngu"
-    assert "gtpu" in config["cu_up"]["ngu"], "gtpu section missing under cu_up.ngu"
 
 
 @mark.timeout(240)
