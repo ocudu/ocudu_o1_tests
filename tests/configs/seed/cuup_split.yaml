@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright (C) 2021-2026 Software Radio Systems Limited
+# SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
+# SPDX-License-Identifier: BSD-3-Clause-Open-MPI
+
+# A standalone CU-UP: two PLMNs, its own E1, NG-U and F1-U addresses and ports, the NG-U GTP-U tuning, and the F1-U
+# options of two 5QIs.
+gnb_id: 411
+gnb_id_bit_length: 22
+gnb_cu_up_id: 3
+cu_up:
+  warn_on_drop: true
+  plmn_list: ["00101", "90170"]
+  e1ap:
+    gateways:
+      - addrs: [10.0.1.1]
+        bind_addrs: [10.0.1.2]
+  ngu:
+    socket:
+      - bind_addr: 10.0.3.2
+    gtpu:
+      queue_size: 4096
+      ignore_ue_ambr: false
+  f1u:
+    bind_port: 2153
+    peer_port: 2154
+    socket:
+      - bind_addr: 10.0.4.2
+qos:
+  - five_qi: 1
+    f1u_cu_up:
+      backoff_timer: 6
+      queue_size: 4096
+      batch_size: 128
+  - five_qi: 9
+    f1u_cu_up:
+      backoff_timer: 8

@@ -27,6 +27,7 @@ NETCONF_IMAGE = os.getenv("NETCONF_IMAGE", "")
 
 # input -> the keys the model has no place for (the residual), as YAML key paths
 CASES = {
+    "gnb_qos_srbs.yaml": set(),
     "gnb_sib_mobility.yaml": set(),
     "gnb_no_amf.yaml": set(),
     "gnb_logical_cells.yaml": set(),
@@ -35,6 +36,9 @@ CASES = {
         "cu_cp.xnap.gateways[0].bind_addrs",
         "cu_cp.xnap.gateways[0].connections[0].peer_addrs",
     },
+    "cu_qos.yaml": set(),
+    "cucp_qos.yaml": set(),
+    "cuup_split.yaml": set(),
     "du_ofh.yaml": {"f1ap.retry_connection"},
 }
 

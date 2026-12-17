@@ -1,0 +1,123 @@
+# SPDX-FileCopyrightText: Copyright (C) 2021-2026 Software Radio Systems Limited
+# SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
+# SPDX-License-Identifier: BSD-3-Clause-Open-MPI
+
+# A split 8 gNB without a core: a 5QI in RLC UM and one in RLC AM, each divided over the DU (rlc, f1u_du, mac),
+# the CU-CP (pdcp) and the CU-UP (f1u_cu_up), SRB 1 and 2, and the lower PHY thread profile.
+ru_sdr:
+  device_driver: uhd
+  device_args: type=b200
+  srate: 23.04
+  tx_gain: 50
+  rx_gain: 60
+cell_cfg:
+  pci: 1
+  dl_arfcn: 632628
+  band: 78
+  channel_bandwidth_MHz: 20
+  common_scs: 30
+  plmn: "00101"
+  tac: 7
+cu_cp:
+  amf:
+    no_core: true
+cu_up:
+  ngu:
+    no_core: true
+expert_execution:
+  threads:
+    lower_phy:
+      execution_profile: dual
+qos:
+  - five_qi: 1
+    rlc:
+      mode: um-bidir
+      um-bidir:
+        tx:
+          sn: 12
+          queue-size: 16384
+          queue-bytes: 6172672
+        rx:
+          sn: 12
+          t-reassembly: 50
+    f1u_du:
+      backoff_timer: 5
+    mac:
+      allowed_harq_mode: mode_a
+      dl_harq_feedback: enabled
+    pdcp:
+      tx:
+        sn: 18
+        discard_timer: 100
+        status_report_required: false
+      rx:
+        sn: 18
+        t_reordering: 1
+        out_of_order_delivery: false
+    f1u_cu_up:
+      backoff_timer: 6
+  - five_qi: 9
+    rlc:
+      mode: am
+      am:
+        tx:
+          sn: 18
+          t-poll-retransmit: 100
+          max-retx-threshold: 32
+          poll-pdu: 16
+          poll-byte: -1
+          queue-size: 16384
+          queue-bytes: 6172672
+        rx:
+          sn: 18
+          t-reassembly: 20
+          t-status-prohibit: 10
+    f1u_du:
+      backoff_timer: 7
+    mac:
+      triggered_ul_grant:
+        delay: 4
+        grant_size: 256
+    pdcp:
+      tx:
+        sn: 18
+        discard_timer: 1500
+        status_report_required: false
+      rx:
+        sn: 18
+        t_reordering: 220
+        out_of_order_delivery: false
+    f1u_cu_up:
+      backoff_timer: 8
+srbs:
+  - srb_id: 1
+    rlc:
+      tx:
+        sn: 12
+        t-poll-retransmit: 45
+        max-retx-threshold: 8
+        poll-pdu: -1
+        poll-byte: -1
+        queue-size: 256
+        queue-bytes: 64000
+      rx:
+        sn: 12
+        t-reassembly: 35
+        t-status-prohibit: 0
+    mac:
+      triggered_ul_grant:
+        delay: 16
+  - srb_id: 2
+    rlc:
+      tx:
+        sn: 12
+        t-poll-retransmit: 60
+        max-retx-threshold: 16
+        poll-pdu: -1
+        poll-byte: -1
+        queue-size: 512
+        queue-bytes: 128000
+      rx:
+        sn: 12
+        t-reassembly: 40
+        t-status-prohibit: 10

@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: Copyright (C) 2021-2026 Software Radio Systems Limited
+# SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
+# SPDX-License-Identifier: BSD-3-Clause-Open-MPI
+
+# A standalone CU-CP: the AMF, the E1 and F1-C addresses it listens on, the RRC and security options, and 5QIs with
+# RLC and PDCP.
+gnb_id: 411
+gnb_id_bit_length: 22
+ran_node_name: cucp411
+cu_cp:
+  inactivity_timer: 120
+  amf:
+    addrs: [10.0.0.2]
+    bind_addrs: [10.0.0.1]
+    supported_tracking_areas:
+      - tac: 7
+        plmn_list:
+          - plmn: "00101"
+            tai_slice_support_list:
+              - sst: 1
+                sd: 1122867
+  e1ap:
+    bind_addrs: [10.0.1.1]
+  f1ap:
+    bind_addrs: [10.0.2.1]
+  rrc:
+    rrc_procedure_guard_time_ms: 1500
+  security:
+    integrity: required
+    confidentiality: preferred
+qos:
+  - five_qi: 1
+    rlc:
+      mode: um-bidir
+      um-bidir:
+        tx:
+          sn: 12
+          queue-size: 16384
+        rx:
+          sn: 12
+          t-reassembly: 50
+    pdcp:
+      tx:
+        sn: 18
+        discard_timer: 100
+        status_report_required: false
+      rx:
+        sn: 18
+        t_reordering: 1
+        out_of_order_delivery: false
+  - five_qi: 9
+    rlc:
+      mode: am
+      am:
+        tx:
+          sn: 18
+          t-poll-retransmit: 100
+          max-retx-threshold: 32
+          poll-pdu: 16
+          poll-byte: -1
+          queue-size: 16384
+        rx:
+          sn: 18
+          t-reassembly: 20
+          t-status-prohibit: 10
+    pdcp:
+      tx:
+        sn: 18
+        discard_timer: 1500
+        status_report_required: false
+      rx:
+        sn: 18
+        t_reordering: 220
+        out_of_order_delivery: false
